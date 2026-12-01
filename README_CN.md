@@ -33,7 +33,7 @@
 
 ### 🤖 AI模型集成
 
-- **20+ AI服务商支持**: 通义千问(Qwen)、智谱AI(GLM)、豆包(Doubao)、DeepSeek、百度文心(ERNIE)、腾讯混元、零一万物(Yi)、月之暗面(Kimi)、阶跃星辰(Step)、讯飞星火(Spark)、MiniMax、SiliconCloud、OpenAI、Claude、Google Gemini等
+- **20+ AI服务商支持**: 通义千问(Qwen)、智谱AI(GLM)、豆包(Doubao)、DeepSeek、百度文心(ERNIE)、腾讯混元、月之暗面(Kimi)、阶跃星辰(Step)、讯飞星火(Spark)、MiniMax、SiliconCloud、OpenAI、Claude、Google Gemini等
 - **实时流式响应**: 支持流式对话和工具调用的实时交互体验，提供类似ChatGPT的用户体验
 - **本地模型支持**: 集成LLM.swift框架，支持本地AI模型推理和部署
 
@@ -41,12 +41,12 @@
 ### 🔧 智能工具生态
 
 - **🔍 智能搜索引擎**: 支持7大搜索引擎 (智谱AI、博查AI、EXA、Tavily、LangSearch、BRAVE、Perplexity)
-- **🌐 网页内容提取**: 基于SwiftSoup的智能网页解析，自动提取标题、正文内容和图标，支持批量URL处理
+- **🌐 网页内容提取**: 基于 HLDocuments 的网页解析，自动提取标题、正文内容和图标，支持批量URL处理
 - **🗺️ 地图定位服务**: 集成CoreLocation和MapKit，支持实时定位、地址解析、位置搜索和导航功能
 - **🌤️ 多源天气服务**: 支持和风天气(QWeather)和OpenWeather API，提供实时天气、预报和气象数据
 - **📅 系统日历集成**: 完整的EventKit集成，支持日历事件创建、查询、提醒事项管理和智能时间筛选
 - **💪 健康数据分析**: HealthKit深度集成，支持步数、距离、卡路里、营养摄入等多维度健康数据读写
-- **💻 代码执行服务**: 基于Piston API的在线代码执行环境，支持Python 3.10，具备Jupyter风格的智能输出
+- **💻 代码执行服务**: 通过支持 Code Interpreter 的 OpenAI 模型运行 Python 并读取执行输出
 - **🎨 智能画布系统**: 支持多类型画布创建、版本历史管理、SwiftData持久化存储和协作编辑
 - **🔊 多模式语音合成**: 集成系统TTS和外部API，支持多语言、多音色的语音合成，支持实时播放控制
 - **🧠 长期记忆系统**: 智能记忆存储、检索和更新，支持关键词搜索和个性化对话上下文保持
@@ -55,7 +55,7 @@
 ### 📚 知识库管理
 
 - **高级RAG检索系统**: 基于向量相似度的检索增强生成，支持多种嵌入模型(BAAI/bge-m3等)，智能匹配最相关知识片段
-- **全格式文档解析**: 深度支持PDF(PDFKit)、Word/PPT(ZIPFoundation+XML解析)、Excel(CoreXLSX)、Markdown、纯文本等格式的智能内容提取
+- **全格式文档解析**: 深度支持PDF(PDFKit)、Word/PPT(HLDocuments)、Excel(HLDocuments)、Markdown、纯文本等格式的智能内容提取
 - **智能知识分块**: 自动将长文档切分为语义完整的知识片段，每个片段独立向量化存储，支持高效相似度检索
 - **向量数据管理**: 自动生成1024维向量嵌入，支持批量向量化处理和实时检索优化
 
@@ -93,16 +93,9 @@
 .package(url: "https://github.com/otabuzzman/LLM.swift", from: "1.8.0")
 
 // 文档与对话显示
-.package(url: "https://github.com/CoreOffice/CoreXLSX", from: "0.14.2")
 .package(url: "https://github.com/blackhole89/LaTeXSwiftUI", from: "1.5.0")
-.package(url: "https://github.com/gonzalezreal/MarkdownUI", from: "2.0.0")
 
-// 文本和UI
-.package(url: "https://github.com/RichTextFormat/RichTextKit", from: "0.9.0")
-.package(url: "https://github.com/scinfu/SwiftSoup", from: "2.6.0")
 
-// 工具库
-.package(url: "https://github.com/weichsel/ZIPFoundation", from: "0.9.0")
 ```
 
 

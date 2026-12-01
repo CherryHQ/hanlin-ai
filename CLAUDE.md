@@ -48,11 +48,11 @@ open AI_HLY.xcodeproj
 ### Service Architecture
 
 **API Services** (`AI_HLY/Services/APIServices/`):
-- `APIManager.swift` - Unified streaming API abstraction for all providers
 - `APIBalance.swift` - Usage tracking
 - `APITest.swift` - Endpoint validation
 
 **Tool System** (`AI_HLY/Services/ChatServices/`):
+- `APIManager.swift` - Unified streaming API abstraction for all providers
 - `ChatTools.swift` - Tool registration/orchestration
 - `ToolsAPI.swift` - Execution framework
 - Individual tools: WebSearchTool, MapServices, WeatherServices, CalendarService, HealthServices, CodeServices, CanvasServices, TextToSpeech
@@ -91,12 +91,8 @@ open AI_HLY.xcodeproj
 ## Dependencies (Swift Package Manager)
 
 - **LLM.swift** (1.8.0) - Local LLM support
-- **CoreXLSX** (0.14.2) - Excel parsing
+- **HLDocuments** (local HanlinKit target) - Office document parsing and ZIP handling
 - **LaTeXSwiftUI** (1.5.0) - LaTeX rendering
-- **MarkdownUI** (2.0.0) - Markdown display
-- **SwiftSoup** (2.6.0) - HTML parsing
-- **RichTextKit** (0.9.0) - Rich text editing
-- **ZIPFoundation** (0.9.0) - Archive handling
 
 ## Development Notes
 

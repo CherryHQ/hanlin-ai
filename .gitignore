@@ -128,6 +128,7 @@ Config.xcconfig
 
 # Archives
 *.zip
+!Packages/HanlinKit/Sources/HLRuntime/Pyodide/python_stdlib.zip
 *.tar
 *.gz
 

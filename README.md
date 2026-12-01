@@ -33,19 +33,19 @@ English | [中文](README_CN.md)
 
 ### 🤖 AI Model Integration
 
-- **20+ AI providers**: Qwen, GLM, Doubao, DeepSeek, ERNIE, Hunyuan, Yi, Kimi, Step, Spark, MiniMax, SiliconCloud, OpenAI, Claude, Gemini, and more
+- **20+ AI providers**: Qwen, GLM, Doubao, DeepSeek, ERNIE, Hunyuan, Kimi, Step, Spark, MiniMax, SiliconCloud, OpenAI, Claude, Gemini, and more
 - **Real-time streaming responses**: streaming chat and tool calling for ChatGPT-like interactions
 - **Local model support**: integrate LLM.swift for on-device inference and deployment
 
 ### 🔧 Intelligent Tools Ecosystem
 
 - **🔍 Smart search engines**: Zhipu, Bocha, EXA, Tavily, LangSearch, Brave, Perplexity
-- **🌐 Web content extraction**: SwiftSoup parsing for titles, body text, and icons, with batch URL support
+- **🌐 Web content extraction**: HLDocuments parsing for titles, body text, and icons, with batch URL support
 - **🗺️ Mapping and location services**: CoreLocation and MapKit for live positioning, geocoding, and navigation
 - **🌤️ Multi-source weather services**: QWeather and OpenWeather APIs for live weather and forecasts
 - **📅 System calendar integration**: EventKit for events, reminders, and intelligent time filtering
 - **💪 Health data analytics**: HealthKit integration for steps, distance, calories, and nutrition
-- **💻 Code execution service**: Piston API for Python 3.10 with Jupyter-style outputs
+- **💻 Code execution service**: Hosted Python execution with OpenAI Code Interpreter for supported models
 - **🎨 Smart canvas system**: multi-type canvases, version history, SwiftData persistence, and collaboration
 - **🔊 Multi-mode voice synthesis**: system TTS and external APIs with multi-language, multi-voice playback
 - **🧠 Long-term memory system**: intelligent storage, retrieval, and personalized context
@@ -87,16 +87,9 @@ English | [中文](README_CN.md)
 .package(url: "https://github.com/otabuzzman/LLM.swift", from: "1.8.0")
 
 // Document and chat rendering
-.package(url: "https://github.com/CoreOffice/CoreXLSX", from: "0.14.2")
 .package(url: "https://github.com/blackhole89/LaTeXSwiftUI", from: "1.5.0")
-.package(url: "https://github.com/gonzalezreal/MarkdownUI", from: "2.0.0")
 
-// Text and UI
-.package(url: "https://github.com/RichTextFormat/RichTextKit", from: "0.9.0")
-.package(url: "https://github.com/scinfu/SwiftSoup", from: "2.6.0")
 
-// Utilities
-.package(url: "https://github.com/weichsel/ZIPFoundation", from: "0.9.0")
 ```
 
 ## 🚀 Quick Start
