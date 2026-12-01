@@ -6,118 +6,34 @@
 //
 
 import Foundation
-import PDFKit       // 用于处理 PDF 文件
-import ZIPFoundation // 用于解压 DOCX、PPTX 文件
-import CoreXLSX     // 用于解析 XLSX 文件
+import HLDocuments
 
-/// 使用 XMLParser 解析 XML 结构（用于 DOCX、PPTX）
-class XMLContentParser: NSObject, XMLParserDelegate {
-    var parsedText = ""
-    
-    // 遇到文本节点时追加内容
-    func parser(_ parser: XMLParser, foundCharacters string: String) {
-        parsedText.append(string)
-    }
-    
-    // 捕获解析错误以便调试
-    func parser(_ parser: XMLParser, parseErrorOccurred parseError: Error) {
-        // 可选择记录日志或其它处理
-    }
-}
-
-/// 从压缩包中解析指定 XML 文件的内容
-func extractXMLContent(from archive: Archive, xmlPath: String) throws -> String {
-    guard let entry = archive.first(where: { $0.path.lowercased() == xmlPath.lowercased() }) else {
-        return "无法在压缩包中找到 \(xmlPath) 文件"
-    }
-    
-    var xmlData = Data()
-    do {
-        // 显式忽略 extract 方法的返回值（CRC32）
-        _ = try archive.extract(entry, consumer: { data in
-            xmlData.append(data)
-        })
-    } catch {
-        return "解压 \(xmlPath) 文件失败：\(error.localizedDescription)"
-    }
-    
-    let parser = XMLParser(data: xmlData)
-    parser.shouldResolveExternalEntities = false
-    let xmlDelegate = XMLContentParser()
-    parser.delegate = xmlDelegate
-    
-    if parser.parse() {
-        return xmlDelegate.parsedText.trimmingCharacters(in: .whitespacesAndNewlines)
-    } else {
-        return "XMLParser解析 \(xmlPath) 失败：\(parser.parserError?.localizedDescription ?? "未知错误")"
-    }
+private struct FileExtractionError: LocalizedError {
+    let message: String
+    var errorDescription: String? { message }
 }
 
 /// 提取 XLSX 文件的文本内容
 func extractXLSXContent(from fileURL: URL) throws -> String {
-    guard let file = XLSXFile(filepath: fileURL.path) else {
-        return "无法打开 XLSX 文件"
-    }
-    
+    let archive = try ZipReader(url: fileURL)
+    let workbook = try archive.spreadsheetWorkbook()
     var extractedText = ""
-    
-    // 解析 SharedStrings
-    guard let sharedStrings = try file.parseSharedStrings() else {
-        return "无法解析 SharedStrings"
-    }
-    
-    // 遍历所有工作表路径
-    let worksheetPaths = try file.parseWorksheetPaths()
-    for path in worksheetPaths {
-        let worksheet = try file.parseWorksheet(at: path)
-        if let rows = worksheet.data?.rows {
-            for row in rows {
-                for cell in row.cells {
-                    if let value = cell.stringValue(sharedStrings) {
-                        extractedText.append(value + "\t")
-                    }
-                }
-                extractedText.append("\n")
+    for sheet in workbook.sheets {
+        try workbook.rows(in: sheet) { row in
+            for cell in row {
+                if let value = cell.value { extractedText += value + "\t" }
             }
+            extractedText += "\n"
         }
     }
-    
     return extractedText.trimmingCharacters(in: .whitespacesAndNewlines)
 }
 
 /// 从 PPTX 文件中提取幻灯片文本内容，并按照幻灯片顺序排序
 func extractPPTXContent(from fileURL: URL) throws -> String {
-    let archive = try Archive(url: fileURL, accessMode: .read)
+    let archive = try ZipReader(url: fileURL)
     
-    // 筛选幻灯片 XML 文件
-    let slideEntries = archive.filter { entry in
-        let lowerPath = entry.path.lowercased()
-        return lowerPath.hasPrefix("ppt/slides/slide") && lowerPath.hasSuffix(".xml")
-    }
-    
-    if slideEntries.isEmpty {
-        return "无法在 PPTX 文件中找到任何幻灯片"
-    }
-    
-    // 根据文件名中的数字部分排序（如 slide1.xml, slide2.xml, …）
-    let sortedSlideEntries = slideEntries.sorted { (entry1, entry2) -> Bool in
-        func slideNumber(from path: String) -> Int {
-            let fileName = URL(fileURLWithPath: path).deletingPathExtension().lastPathComponent // 例如 "slide1"
-            let numberString = fileName.replacingOccurrences(of: "slide", with: "")
-            return Int(numberString) ?? 0
-        }
-        return slideNumber(from: entry1.path) < slideNumber(from: entry2.path)
-    }
-    
-    var extractedText = ""
-    for entry in sortedSlideEntries {
-        let slideText = try extractXMLContent(from: archive, xmlPath: entry.path)
-        if !slideText.isEmpty {
-            extractedText.append(slideText + "\n")
-        }
-    }
-    
-    return extractedText.trimmingCharacters(in: .whitespacesAndNewlines)
+    return try PresentationDocument.text(read: { try archive.partData($0) })
 }
 
 /// 截断过长的内容以防止内存问题和 UI 崩溃
@@ -151,31 +67,29 @@ func extractContent(from fileURL: URL) async throws -> String {
     
     // 检查文件是否存在
     guard FileManager.default.fileExists(atPath: fileURL.path) else {
-        return "文件不存在: \(fileURL.path)"
+        throw FileExtractionError(message: "文件不存在: \(fileURL.path)")
     }
     
     let fileExtension = fileURL.pathExtension.lowercased()
     
     switch fileExtension {
     // 纯文本文件：CSV、PY、TXT、MD、JSON、LOG、HTML
-    case "csv", "py", "txt", "md", "json", "log", "html":
+    case "html":
+        return try truncateContent(HTMLDocument(data: Data(contentsOf: fileURL)).content)
+
+    case "csv", "py", "txt", "md", "json", "log":
         let content = try await Task.detached {
             return try String(contentsOf: fileURL, encoding: .utf8)
         }.value
         return truncateContent(content)
 
     case "pdf":
-        if let pdfDocument = PDFDocument(url: fileURL),
-           let content = pdfDocument.string, !content.isEmpty {
-            return truncateContent(content)
-        } else {
-            return "PDF 文件为空或无法提取文本"
-        }
+        return try await truncateContent(PDFTextExtraction.text(from: fileURL))
 
     case "docx":
         let content = try await Task.detached {
-            let archive = try Archive(url: fileURL, accessMode: .read)
-            return try extractXMLContent(from: archive, xmlPath: "word/document.xml")
+            let archive = try ZipReader(url: fileURL)
+            return try WordDocument.text(fromDocumentXML: archive.partData("word/document.xml"))
         }.value
         return truncateContent(content)
 
@@ -192,6 +106,12 @@ func extractContent(from fileURL: URL) async throws -> String {
         return truncateContent(content)
 
     default:
-        return "不支持的文件类型：\(fileExtension)"
+        throw FileExtractionError(message: "不支持的文件类型：\(fileExtension)")
+    }
+}
+
+extension ZipReader {
+    func spreadsheetWorkbook() throws -> SpreadsheetWorkbook {
+        try SpreadsheetWorkbook { try partData($0) }
     }
 }

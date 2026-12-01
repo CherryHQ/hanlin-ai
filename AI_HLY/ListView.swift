@@ -2,10 +2,13 @@ import SwiftUI
 import SwiftData
 
 struct ListView: View {
+    @Environment(\.supportsMultipleWindows) private var supportsMultipleWindows
+    @Environment(\.openWindow) private var openWindow
+    @Binding var chatToOpen: ChatRecords?
     @Environment(\.modelContext) private var modelContext
     @Query private var chatRecords: [ChatRecords]
     @Query private var allModels: [AllModels]
-    @Query private var apiKeys: [APIKeys]
+    @Query(filter: APIKeys.activeProviders) private var apiKeys: [APIKeys]
     @Query private var userInfos: [UserInfo]
     
     @State private var searchText: String = ""
@@ -22,6 +25,14 @@ struct ListView: View {
     @State private var editingColor: Color = .hlBlue
     @State private var editingTitle: String = "title"
     
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @State private var temporarySession: ChatRecords?
+    @State private var selectedSession: ChatRecords?
+    @State private var selectedMatch: UUID?
+    @State private var compactColumn: NavigationSplitViewColumn = .sidebar
+    @State private var visibility: NavigationSplitViewVisibility = .all
+    private var usesWorkbench: Bool { UIDevice.current.userInterfaceIdiom == .pad }
+
     @State private var navigationPath: [ChatRecords] = []
     @State private var matchedSnippets: [UUID: (AttributedString, UUID)] = [:]
     
@@ -88,115 +99,191 @@ struct ListView: View {
     }
     
     var body: some View {
-        NavigationStack(path: $navigationPath) {
-            content
-                .navigationTitle("Hylic.AI")
-                .safeAreaInset(edge: .bottom) {
-                    Color.clear.frame(height: 75)
-                }
-                .toolbar {
-                    ToolbarItem(placement: .navigationBarTrailing) {
-                        Button {
-                            addNewChat()
-                        } label: {
-                            Image(systemName: "plus.bubble")
-                        }
-                    }
-                    ToolbarItem(placement: .navigationBarLeading) {
-                        if loadHistoryMessages {
-                            HStack {
-                                ProgressView().font(.caption)
-                                Text("正在加载...").font(.caption)
-                            }
-                        } else {
-                            HStack {
-                                Button(action: {
-                                    showSafariGuide = true
-                                }) {
-                                    Label {
-                                        Text("软件指南")
-                                            .font(.caption)
-                                    } icon: {
-                                        Image(systemName: "text.rectangle.page")
-                                    }
+        Group {
+            if usesWorkbench {
+                NavigationSplitView(columnVisibility: $visibility, preferredCompactColumn: $compactColumn) {
+                    sidebar
+                        .navigationSplitViewColumnWidth(min: 210, ideal: 245, max: 320)
+                } content: {
+                    if let chat = selectedSession {
+                        ChatView(chatRecord: chat, workbenchTemporaryMode: Binding(
+                            get: { temporarySession == chat },
+                            set: { temporarySession = $0 ? chat : nil }
+                        ), matchedMessageID: selectedMatch)
+                            .id(chat.persistentModelID)
+                            .toolbar {
+                                Button("成果物", systemImage: "sidebar.right") {
+                                    compactColumn = .detail
+                                    visibility = .all
                                 }
                             }
-                        }
+                    } else {
+                        ContentUnavailableView("选择会话", systemImage: "bubble.left.and.bubble.right")
+                    }
+                } detail: {
+                    SessionArtifactsView(record: selectedSession).id(selectedSession?.persistentModelID)
+                }
+                .navigationSplitViewStyle(.balanced)
+            } else {
+                NavigationStack(path: $navigationPath) {
+                    sidebar.navigationDestination(for: ChatRecords.self) { chat in
+                        ChatViewWrapper(chatRecord: chat, matchedMessageID: selectedMatch)
                     }
                 }
-                .onAppear {
-                    handleOnAppear()
-                    searchText = ""
-                }
-                .sheet(isPresented: $showTranslationSheet) {
-                    TranslationView()
-                }
-                .sheet(isPresented: $showPolishSheet) {
-                    PolishView()
-                }
-                .sheet(isPresented: $showSummarySheet) {
-                    SummaryView()
-                }
-                .sheet(isPresented: $showIconSheet) {
-                    IconAndColorPicker(
-                        selectedIcon: $editingIcon,
-                        selectedColor: $editingColor,
-                        title: $editingTitle
-                    )
-                    .onDisappear {
-                        // 当编辑面板关闭时，将编辑好的 icon/color 回写到对应 record
-                        guard let editingRecord = editingRecord else { return }
-                        editingRecord.icon = editingIcon
-                        editingRecord.color = editingColor.name
-                        editingRecord.name = editingTitle
-                        do {
-                            try modelContext.save()
-                            // 切换 forceRefresh 强制刷新列表
-                            forceRefresh.toggle()
-                        } catch {
-                            print("Error saving icon or color: \(error.localizedDescription)")
-                        }
-                    }
-                }
-                .fullScreenCover(isPresented: $showSafariGuide) {
-                    SafariView(url: URL(string: "https://docs.qq.com/aio/DT2pMUFRVWVNsZmtj")!)
-                        .background(BlurView(style: .systemThinMaterial))
-                        .edgesIgnoringSafeArea(.all)
-                }
-                .alert("无法新建对话", isPresented: $showValidationAlert) {
-                    Button("前往设置") {
-                        showSettingSheet = true
-                    }
-                    Button("取消", role: .cancel) { }
-                } message: {
-                    Text(validationAlertMessage)
-                }
-                .sheet(isPresented: $showSettingSheet) {
-                    NavigationStack {
-                        Group {
-                            switch validationSettingType {
-                            case .apiKeys:
-                                APIKeysView()
-                            case .optimization:
-                                SelectOptimizationModelView()
-                            case .embedding:
-                                SelectEmbeddingModelView()
-                            case .none:
-                                EmptyView()
-                            }
-                        }
-                        .toolbar {
-                            ToolbarItem(placement: .navigationBarTrailing) {
-                                Button("完成") {
-                                    showSettingSheet = false
-                                }
-                            }
-                        }
-                    }
-                }
+            }
+        }
+        .onChange(of: chatToOpen, initial: true) { _, chat in
+            guard let chat else { return }
+            select(chat)
+            chatToOpen = nil
+        }
+        .onChange(of: selectedSession) {
+            if temporarySession != selectedSession { endTemporarySession() }
+        }
+        .onChange(of: compactColumn) {
+            if horizontalSizeClass == .compact, compactColumn == .sidebar, temporarySession != nil {
+                endTemporarySession()
+            }
+        }
+        .onDisappear { endTemporarySession() }
+        .onChange(of: chatRecords) {
+            if let selectedSession, !chatRecords.contains(selectedSession) {
+                self.selectedSession = nil
+                compactColumn = .sidebar
+            }
         }
     }
-    
+
+    private func endTemporarySession() {
+        guard let chat = temporarySession else { return }
+        temporarySession = nil
+        if selectedSession == chat { selectedSession = nil }
+        guard chat.modelContext != nil, !chat.isDeleted else { return }
+        LocalModelReplay.remove(chat)
+        modelContext.delete(chat)
+        do { try modelContext.save() }
+        catch { print("退出时删除临时聊天记录失败: \(error)") }
+    }
+
+    private func select(_ record: ChatRecords, matching: UUID? = nil) {
+        selectedMatch = matching
+        if usesWorkbench {
+            selectedSession = record
+            compactColumn = .content
+        } else {
+            navigationPath = [record]
+        }
+    }
+
+    private var sidebar: some View {
+        content
+            .navigationTitle("Hylic.AI")
+            .focusedSceneValue(\.newConversation, addNewChat)
+            .safeAreaInset(edge: .bottom) {
+                Color.clear.frame(height: 75)
+            }
+            .toolbar {
+                ToolbarItem(placement: .navigationBarTrailing) {
+                    Button {
+                        addNewChat()
+                    } label: {
+                        Image(systemName: "plus.bubble")
+                    }
+                }
+                ToolbarItem(placement: .navigationBarLeading) {
+                    if loadHistoryMessages {
+                        HStack {
+                            ProgressView().font(.caption)
+                            Text("正在加载...").font(.caption)
+                        }
+                    } else {
+                        HStack {
+                            Button(action: {
+                                showSafariGuide = true
+                            }) {
+                                Label {
+                                    Text("软件指南")
+                                        .font(.caption)
+                                } icon: {
+                                    Image(systemName: "text.rectangle.page")
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            .onAppear {
+                handleOnAppear()
+                searchText = ""
+            }
+            .sheet(isPresented: $showTranslationSheet) {
+                TranslationView()
+            }
+            .sheet(isPresented: $showPolishSheet) {
+                PolishView()
+            }
+            .sheet(isPresented: $showSummarySheet) {
+                SummaryView()
+            }
+            .sheet(isPresented: $showIconSheet) {
+                IconAndColorPicker(
+                    selectedIcon: $editingIcon,
+                    selectedColor: $editingColor,
+                    title: $editingTitle
+                )
+                .onDisappear {
+                    // 当编辑面板关闭时，将编辑好的 icon/color 回写到对应 record
+                    guard let editingRecord = editingRecord else { return }
+                    editingRecord.icon = editingIcon
+                    editingRecord.color = editingColor.name
+                    editingRecord.name = editingTitle
+                    do {
+                        try modelContext.save()
+                        // 切换 forceRefresh 强制刷新列表
+                        forceRefresh.toggle()
+                    } catch {
+                        print("Error saving icon or color: \(error.localizedDescription)")
+                    }
+                }
+            }
+            .fullScreenCover(isPresented: $showSafariGuide) {
+                SafariView(url: URL(string: "https://docs.qq.com/aio/DT2pMUFRVWVNsZmtj")!)
+                    .background(BlurView(style: .systemThinMaterial))
+                    .edgesIgnoringSafeArea(.all)
+            }
+            .alert("无法新建对话", isPresented: $showValidationAlert) {
+                Button("前往设置") {
+                    showSettingSheet = true
+                }
+                Button("取消", role: .cancel) { }
+            } message: {
+                Text(validationAlertMessage)
+            }
+            .sheet(isPresented: $showSettingSheet) {
+                NavigationStack {
+                    Group {
+                        switch validationSettingType {
+                        case .apiKeys:
+                            APIKeysView()
+                        case .optimization:
+                            SelectOptimizationModelView()
+                        case .embedding:
+                            SelectEmbeddingModelView()
+                        case .none:
+                            EmptyView()
+                        }
+                    }
+                    .toolbar {
+                        ToolbarItem(placement: .navigationBarTrailing) {
+                            Button("完成") {
+                                showSettingSheet = false
+                            }
+                        }
+                    }
+                }
+            }
+    }
+
     // MARK: - Main Content
     @State private var searchTask: Task<Void, Never>? = nil
     
@@ -232,15 +319,13 @@ struct ListView: View {
         .refreshable {
             handleOnAppear()
         }
-        .navigationDestination(for: ChatRecords.self) { chat in
-            ChatViewWrapper(chatRecord: chat)
-        }
     }
     
     // MARK: - 子视图：顶部 3 个按钮
     private var topButtonsSection: some View {
         Section {
-            HStack(spacing: 10) {
+            let layout = usesWorkbench ? AnyLayout(VStackLayout(spacing: 6)) : AnyLayout(HStackLayout(spacing: 10))
+            layout {
                 Button {
                     showTranslationSheet = true
                 } label: {
@@ -326,15 +411,15 @@ struct ListView: View {
         let snippet = snippetPair?.0
         let messageID = snippetPair?.1
         
-        NavigationLink(destination: {
-            ChatViewWrapper(chatRecord: record, matchedMessageID: messageID)
-        }) {
-            ChatRowView(
+        let row = ChatRowView(
                 record: record,
                 searchText: searchText,
                 matchedSnippet: snippet
             )
             .contextMenu {
+                if supportsMultipleWindows, let id = record.id {
+                    Button("在新窗口打开", systemImage: "macwindow.badge.plus") { openWindow(value: id) }
+                }
                 Button {
                     // 编辑图标操作
                     editingRecord = record
@@ -358,11 +443,21 @@ struct ListView: View {
                     Label("删除消息", systemImage: "trash")
                 }
             }
+        Group {
+            if usesWorkbench {
+                Button { select(record, matching: messageID) } label: { row }
+                    .buttonStyle(.plain)
+            } else {
+                NavigationLink { ChatViewWrapper(chatRecord: record, matchedMessageID: messageID) } label: { row }
+            }
         }
         .padding(.horizontal)
         .padding(.vertical, 5)
         .listRowInsets(EdgeInsets())
-        .listRowBackground(backgroundView(for: record))
+        .listRowBackground(Group {
+            if usesWorkbench && selectedSession == record { Color.accentColor.opacity(0.12) }
+            else { backgroundView(for: record) }
+        })
         .swipeActions(edge: .trailing, allowsFullSwipe: true) {
             Button(role: .destructive) {
                 deleteChat(record)
@@ -505,6 +600,7 @@ struct ListView: View {
     
     private func deleteChat(_ record: ChatRecords) {
         DispatchQueue.main.async {
+            LocalModelReplay.remove(record)
             modelContext.delete(record)
             do {
                 try modelContext.save()
@@ -557,7 +653,7 @@ struct ListView: View {
             try modelContext.save()
             
             DispatchQueue.main.async {
-                navigationPath.append(newChat) // 触发跳转
+                select(newChat)
             }
             
         } catch {

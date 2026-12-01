@@ -6,6 +6,7 @@
 //
 
 import Foundation
+import HLModels
 import SwiftData
 import LLM
 
@@ -23,7 +24,7 @@ class CanvasServices {
     ///   - title:   画布标题
     ///   - content: 初始文字内容
     ///   - type:    画布类型
-    /// - Returns: 一个 `id == nil`、`saved == false` 的 `CanvasData`
+    /// - Returns: 一个具有独立 ID、`saved == false` 的 `CanvasData`
     static func createCanvasData(
         title: String,
         content: String = "",
@@ -34,23 +35,23 @@ class CanvasServices {
             content: content,
             type: type,
             saved: false,
-            id: nil,
+            id: UUID(),
             history: [content],
             index: 0,
         )
     }
     
-    /// 将一个 CanvasData 保存到指定的 ChatRecords 中，并持久化
+    /// 将一个 CanvasData 保存到产生它的消息中，并持久化
     ///
     /// - Parameters:
     ///   - canvas:     要保存的 `CanvasData`
-    ///   - chatRecord: 目标 `ChatRecords` 实例
+    ///   - message: 目标消息
     ///   - context:    SwiftData 的 ModelContext
-    /// - Returns: 更新后、带有非空 `id`、`saved == true`、并合并了历史记录的 `CanvasData`
+    /// - Returns: 更新后、带有非空 `id`、并合并了历史记录的 `CanvasData`
     /// - Throws: `CanvasServiceError.saveFailed` 当持久化失败时
     static func saveCanvas(
         _ canvas: CanvasData,
-        to chatRecord: ChatRecords,
+        to message: ChatMessages,
         in context: ModelContext
     ) throws -> CanvasData {
         var updated = canvas
@@ -84,12 +85,14 @@ class CanvasServices {
         }
         updated.history = hist
 
-        // 4. 写入 chatRecord 并持久化
-        chatRecord.canvas = updated
+        // 4. 写入消息 并持久化
+        let previous = message.canvasVersion
+        message.canvasVersion = updated
         do {
             try context.save()
             return updated
         } catch {
+            message.canvasVersion = previous
             throw CanvasServiceError.saveFailed(error)
         }
     }
@@ -161,6 +164,7 @@ func editCanvasAPI(
     readingLevel: String,
     lengthOption: String,
     apiKey: String,
+    apiType: APIType,
     requestURL: String
 ) async throws -> AsyncThrowingStream<String, Error> {
     // 1) 构造提示
@@ -256,7 +260,7 @@ func editCanvasAPI(
     }
     
     // 构造 Chat 完整消息
-    let systemRole = modelInfo.company == "OPENAI" ? "developer" : "system"
+    let systemRole = ProviderProfile.make(for: modelInfo, format: apiType.wireFormat(endpoint: url)).systemRole
     if let name = modelInfo.name?.lowercased(), name.contains("qwen3") {
         userPrompt = "/no_think\n" + userPrompt
     }
@@ -265,49 +269,10 @@ func editCanvasAPI(
         ["role": "user",     "content": userPrompt]
     ]
     // 4) 开启流式
-    var req = URLRequest(url: url)
-    req.httpMethod = "POST"
-    req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-    req.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
-    let body: [String: Any] = [
-        "model": restoreBaseModelName(from: modelInfo.name ?? "Unknown"),
-        "messages": messages,
-        "temperature": 0.3,
-        "stream": true
-    ]
-    req.httpBody = try JSONSerialization.data(withJSONObject: body, options: [])
-    
-    // 5) 发起 streaming 请求
-    let (result, response) = try await URLSession.shared.bytes(for: req)
-    guard let httpResponse = response as? HTTPURLResponse, 200...299 ~= httpResponse.statusCode else {
-        throw NSError(domain: "NetworkError", code: -1, userInfo: [NSLocalizedDescriptionKey: "请求错误: HTTP 状态码 \((response as? HTTPURLResponse)?.statusCode ?? -1)"])
-    }
-    
-    return AsyncThrowingStream<String, Error> { continuation in
-        Task {
-            do {
-                for try await line in result.lines {
-                    if line.hasPrefix("data: ") {
-                        let jsonString = line.replacingOccurrences(of: "data: ", with: "").trimmingCharacters(in: .whitespacesAndNewlines)
-                        guard let jsonData = jsonString.data(using: .utf8),
-                              let jsonObject = try? JSONSerialization.jsonObject(with: jsonData, options: []) as? [String: Any],
-                              let choices = jsonObject["choices"] as? [[String: Any]],
-                              let delta = choices.first?["delta"] as? [String: Any],
-                              let token = delta["content"] as? String else {
-                            continue
-                        }
-                        continuation.yield(token)
-                        if choices.first?["finish_reason"] is String {
-                            break
-                        }
-                    }
-                }
-                continuation.finish()
-            } catch {
-                continuation.finish(throwing: error)
-            }
-        }
-    }
+    let format = apiType.wireFormat(endpoint: url)
+    let request = try ModelTextStream.request(format: format, endpoint: url, key: apiKey, company: modelInfo.company ?? "",
+        model: restoreBaseModelName(from: modelInfo.name ?? "Unknown"), messages: messages, temperature: 0.3)
+    return ModelTextStream.stream(request: request, format: format)
 }
 
 /// 对选中片段进行智能改写
@@ -317,6 +282,7 @@ func refineSelectedTextAPI(
     suggestion: String,         // 用户修改意见
     modelInfo: AllModels,
     apiKey: String,
+    apiType: APIType,
     requestURL: String
 ) async throws -> AsyncThrowingStream<String, Error> {
     let currentLanguage = Locale.preferredLanguages.first ?? "zh"
@@ -409,7 +375,7 @@ func refineSelectedTextAPI(
         throw NSError(domain: "ConfigError", code: -1, userInfo: [NSLocalizedDescriptionKey:"无效请求 URL"])
     }
     
-    let systemRole = modelInfo.company == "OPENAI" ? "developer" : "system"
+    let systemRole = ProviderProfile.make(for: modelInfo, format: apiType.wireFormat(endpoint: url)).systemRole
     if let name = modelInfo.name?.lowercased(), name.contains("qwen3") {
         userPrompt = "/no_think\n" + userPrompt
     }
@@ -418,46 +384,8 @@ func refineSelectedTextAPI(
         ["role": "user",     "content": userPrompt]
     ]
     
-    var req = URLRequest(url: url)
-    req.httpMethod = "POST"
-    req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-    req.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
-    let body: [String: Any] = [
-        "model": restoreBaseModelName(from: modelInfo.name ?? "Unknown"),
-        "messages": messages,
-        "temperature": 0.2,
-        "stream": true
-    ]
-    req.httpBody = try JSONSerialization.data(withJSONObject: body, options: [])
-    
-    let (result, response) = try await URLSession.shared.bytes(for: req)
-    guard let httpResponse = response as? HTTPURLResponse, 200...299 ~= httpResponse.statusCode else {
-        throw NSError(domain: "NetworkError", code: -1, userInfo: [NSLocalizedDescriptionKey: "请求错误: HTTP 状态码 \((response as? HTTPURLResponse)?.statusCode ?? -1)"])
-    }
-    
-    return AsyncThrowingStream<String, Error> { continuation in
-        Task {
-            do {
-                for try await line in result.lines {
-                    if line.hasPrefix("data: ") {
-                        let jsonString = line.replacingOccurrences(of: "data: ", with: "").trimmingCharacters(in: .whitespacesAndNewlines)
-                        guard let jsonData = jsonString.data(using: .utf8),
-                              let jsonObject = try? JSONSerialization.jsonObject(with: jsonData, options: []) as? [String: Any],
-                              let choices = jsonObject["choices"] as? [[String: Any]],
-                              let delta = choices.first?["delta"] as? [String: Any],
-                              let token = delta["content"] as? String else {
-                            continue
-                        }
-                        continuation.yield(token)
-                        if choices.first?["finish_reason"] is String {
-                            break
-                        }
-                    }
-                }
-                continuation.finish()
-            } catch {
-                continuation.finish(throwing: error)
-            }
-        }
-    }
+    let format = apiType.wireFormat(endpoint: url)
+    let request = try ModelTextStream.request(format: format, endpoint: url, key: apiKey, company: modelInfo.company ?? "",
+        model: restoreBaseModelName(from: modelInfo.name ?? "Unknown"), messages: messages, temperature: 0.2)
+    return ModelTextStream.stream(request: request, format: format)
 }

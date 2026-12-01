@@ -6,6 +6,7 @@
 //
 
 import Foundation
+import HLModels
 import SwiftData
 import LLM
 
@@ -17,6 +18,7 @@ func translateTextAPI(
     targetLanguage: String,
     translationMatters: String,
     apiKey: String,
+    apiType: APIType,
     requestURL: String
 ) async throws -> AsyncThrowingStream<String, Error> {
     
@@ -108,12 +110,7 @@ func translateTextAPI(
     
     // 构造消息
     var formattedMessages: [[String: Any]] = []
-    let remoteSystemRole: String = {
-        switch modelInfo.company {
-        case "OPENAI": return "developer"
-        default: return "system"
-        }
-    }()
+    let remoteSystemRole = ProviderProfile.make(for: modelInfo, format: apiType.wireFormat(endpoint: url)).systemRole
     formattedMessages.append([
         "role": remoteSystemRole,
         "content": systemInfo
@@ -126,55 +123,10 @@ func translateTextAPI(
         "content": translationPrompt
     ])
     
-    let baseName = restoreBaseModelName(from: modelInfo.name ?? "Unknown")
-    // 设置 stream 参数为 true 实现流式输出
-    let requestBody: [String: Any] = [
-        "model": baseName,
-        "messages": formattedMessages,
-        "temperature": 1.0,
-        "stream": true
-    ]
-    
-    var request = URLRequest(url: url)
-    request.httpMethod = "POST"
-    request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-    request.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
-    request.httpBody = try? JSONSerialization.data(withJSONObject: requestBody, options: [])
-    
-    let (result, response) = try await URLSession.shared.bytes(for: request)
-    guard let httpResponse = response as? HTTPURLResponse, 200...299 ~= httpResponse.statusCode else {
-        throw NSError(domain: "NetworkError", code: -1, userInfo: [NSLocalizedDescriptionKey: "请求错误: HTTP 状态码 \((response as? HTTPURLResponse)?.statusCode ?? -1)"])
-    }
-    
-    // 解析远程返回的流式数据
-    return AsyncThrowingStream<String, Error> { continuation in
-        Task {
-            do {
-                for try await line in result.lines {
-                    // 根据 OpenAI 等 API 返回格式：以 "data: " 开头
-                    if line.hasPrefix("data: ") {
-                        let jsonString = line.replacingOccurrences(of: "data: ", with: "").trimmingCharacters(in: .whitespacesAndNewlines)
-                        guard let jsonData = jsonString.data(using: .utf8),
-                              let jsonObject = try? JSONSerialization.jsonObject(with: jsonData, options: []) as? [String: Any],
-                              let choices = jsonObject["choices"] as? [[String: Any]],
-                              let delta = choices.first?["delta"] as? [String: Any],
-                              let token = delta["content"] as? String else {
-                            continue
-                        }
-                        // 逐步输出 token
-                        continuation.yield(token)
-                        
-                        if let finishReason = choices.first?["finish_reason"] as? String, finishReason == "stop" {
-                            break
-                        }
-                    }
-                }
-                continuation.finish()
-            } catch {
-                continuation.finish(throwing: error)
-            }
-        }
-    }
+    let format = apiType.wireFormat(endpoint: url)
+    let request = try ModelTextStream.request(format: format, endpoint: url, key: apiKey, company: modelInfo.company ?? "",
+        model: restoreBaseModelName(from: modelInfo.name ?? "Unknown"), messages: formattedMessages, temperature: 1.0)
+    return ModelTextStream.stream(request: request, format: format)
 }
 
 
@@ -183,6 +135,7 @@ func polishTextAPI(input: String,
                    modelInfo: AllModels,
                    prompts: String,
                    apiKey: String,
+                   apiType: APIType,
                    requestURL: String) async throws -> AsyncThrowingStream<String, Error> {
     // 构造优化提示词
     let currentLanguage = Locale.preferredLanguages.first ?? "zh-Hans"
@@ -276,12 +229,7 @@ func polishTextAPI(input: String,
     }
     
     var formattedMessages: [[String: Any]] = []
-    let systemRole: String = {
-        switch modelInfo.company {
-        case "OPENAI": return "developer"
-        default: return "system"
-        }
-    }()
+    let systemRole = ProviderProfile.make(for: modelInfo, format: apiType.wireFormat(endpoint: url)).systemRole
     formattedMessages.append([
         "role": systemRole,
         "content": systemInfo
@@ -294,52 +242,10 @@ func polishTextAPI(input: String,
         "content": optimizationPrompt
     ])
     
-    let baseName = restoreBaseModelName(from: modelInfo.name ?? "Unknown")
-    
-    // 注意：stream 参数置为 true
-    let requestBody: [String: Any] = [
-        "model": baseName,
-        "messages": formattedMessages,
-        "temperature": 0.8,
-        "stream": true
-    ]
-    
-    var request = URLRequest(url: url)
-    request.httpMethod = "POST"
-    request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-    request.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
-    request.httpBody = try? JSONSerialization.data(withJSONObject: requestBody, options: [])
-    
-    let (result, response) = try await URLSession.shared.bytes(for: request)
-    guard let httpResponse = response as? HTTPURLResponse, 200...299 ~= httpResponse.statusCode else {
-        throw NSError(domain: "NetworkError", code: -1, userInfo: [NSLocalizedDescriptionKey: "请求错误: HTTP 状态码 \((response as? HTTPURLResponse)?.statusCode ?? -1)"])
-    }
-    
-    return AsyncThrowingStream<String, Error> { continuation in
-        Task {
-            do {
-                for try await line in result.lines {
-                    if line.hasPrefix("data: ") {
-                        let jsonString = line.replacingOccurrences(of: "data: ", with: "").trimmingCharacters(in: .whitespacesAndNewlines)
-                        guard let jsonData = jsonString.data(using: .utf8),
-                              let jsonObject = try? JSONSerialization.jsonObject(with: jsonData, options: []) as? [String: Any],
-                              let choices = jsonObject["choices"] as? [[String: Any]],
-                              let delta = choices.first?["delta"] as? [String: Any],
-                              let token = delta["content"] as? String else {
-                            continue
-                        }
-                        continuation.yield(token)
-                        if choices.first?["finish_reason"] is String {
-                            break
-                        }
-                    }
-                }
-                continuation.finish()
-            } catch {
-                continuation.finish(throwing: error)
-            }
-        }
-    }
+    let format = apiType.wireFormat(endpoint: url)
+    let request = try ModelTextStream.request(format: format, endpoint: url, key: apiKey, company: modelInfo.company ?? "",
+        model: restoreBaseModelName(from: modelInfo.name ?? "Unknown"), messages: formattedMessages, temperature: 0.8)
+    return ModelTextStream.stream(request: request, format: format)
 }
 
 
@@ -347,6 +253,7 @@ func polishTextAPI(input: String,
 func generateSummaryAPI(input: String,
                         modelInfo: AllModels,
                         apiKey: String,
+                        apiType: APIType,
                         requestURL: String
 ) async throws -> AsyncThrowingStream<String, Error> {
     
@@ -427,12 +334,7 @@ func generateSummaryAPI(input: String,
     }
     
     var formattedMessages: [[String: Any]] = []
-    let systemRole: String = {
-        switch modelInfo.company {
-        case "OPENAI": return "developer"
-        default: return "system"
-        }
-    }()
+    let systemRole = ProviderProfile.make(for: modelInfo, format: apiType.wireFormat(endpoint: url)).systemRole
     formattedMessages.append([
         "role": systemRole,
         "content": systemInfo
@@ -445,48 +347,8 @@ func generateSummaryAPI(input: String,
         "content": summaryPrompt
     ])
     
-    let baseName = restoreBaseModelName(from: modelInfo.name ?? "Unknown")
-    let requestBody: [String: Any] = [
-        "model": baseName,
-        "messages": formattedMessages,
-        "temperature": 0.6,
-        "stream": true  // 开启流式输出
-    ]
-    
-    var request = URLRequest(url: url)
-    request.httpMethod = "POST"
-    request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-    request.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
-    request.httpBody = try? JSONSerialization.data(withJSONObject: requestBody, options: [])
-    
-    let (result, response) = try await URLSession.shared.bytes(for: request)
-    guard let httpResponse = response as? HTTPURLResponse, 200...299 ~= httpResponse.statusCode else {
-        throw NSError(domain: "NetworkError", code: -1, userInfo: [NSLocalizedDescriptionKey: "请求错误: HTTP 状态码 \((response as? HTTPURLResponse)?.statusCode ?? -1)"])
-    }
-    
-    return AsyncThrowingStream<String, Error> { continuation in
-        Task {
-            do {
-                for try await line in result.lines {
-                    if line.hasPrefix("data: ") {
-                        let jsonString = line.replacingOccurrences(of: "data: ", with: "").trimmingCharacters(in: .whitespacesAndNewlines)
-                        guard let jsonData = jsonString.data(using: .utf8),
-                              let jsonObject = try? JSONSerialization.jsonObject(with: jsonData, options: []) as? [String: Any],
-                              let choices = jsonObject["choices"] as? [[String: Any]],
-                              let delta = choices.first?["delta"] as? [String: Any],
-                              let token = delta["content"] as? String else {
-                            continue
-                        }
-                        continuation.yield(token)
-                        if choices.first?["finish_reason"] is String {
-                            break
-                        }
-                    }
-                }
-                continuation.finish()
-            } catch {
-                continuation.finish(throwing: error)
-            }
-        }
-    }
+    let format = apiType.wireFormat(endpoint: url)
+    let request = try ModelTextStream.request(format: format, endpoint: url, key: apiKey, company: modelInfo.company ?? "",
+        model: restoreBaseModelName(from: modelInfo.name ?? "Unknown"), messages: formattedMessages, temperature: 0.6)
+    return ModelTextStream.stream(request: request, format: format)
 }

@@ -24,6 +24,8 @@ struct PromptRepoView: View {
     @State private var showDetail: Bool = false
     @State private var isFeedBack: Bool = false
     
+    @State private var convertedSkill: HLSkillRecord?
+    @State private var conversionError: String?
     @State private var searchText: String = ""
     
     var body: some View {
@@ -34,6 +36,10 @@ struct PromptRepoView: View {
         .navigationTitle("提示词库")
         .searchable(text: $searchText, prompt: "搜索提示词")
         .toolbar { toolbarContent }
+        .sheet(item: $convertedSkill) { skill in NavigationStack { SkillEditor(skill: skill) } }
+        .alert("错误", isPresented: Binding(get: { conversionError != nil }, set: { if !$0 { conversionError = nil } })) {
+            Button("确定", role: .cancel) {}
+        } message: { Text(verbatim: conversionError ?? "") }
         .sheet(isPresented: $showRenameDialog) {
             renameSheet
                 .onDisappear {
@@ -108,6 +114,12 @@ struct PromptRepoView: View {
             ForEach(filteredPrompts, id: \.id) { item in
                 rowForItem(item)
                     .listRowSeparator(.hidden)
+                    .swipeActions(edge: .leading, allowsFullSwipe: true) {
+                        Button {
+                            do { convertedSkill = try HLSkillRecord.convert(item, in: modelContext) }
+                            catch { conversionError = error.localizedDescription }
+                        } label: { Label("转换为技能", systemImage: "text.badge.plus") }
+                    }
                     .swipeActions(edge: .trailing, allowsFullSwipe: true) {
                         Button(role: .destructive) { deleteItem(item) } label: {
                             Label("删除", systemImage: "trash")
@@ -132,6 +144,9 @@ struct PromptRepoView: View {
     /// 工具栏内容：仅保留“新增”按钮
     @ToolbarContentBuilder
     private var toolbarContent: some ToolbarContent {
+        ToolbarItem(placement: .navigationBarTrailing) {
+            NavigationLink("技能库") { SkillLibraryView() }
+        }
         ToolbarItem(placement: .navigationBarTrailing) {
             Button(action: {
                 // 新增提示词时，新项卡片应在顶部，

@@ -7,11 +7,12 @@
 
 import SwiftUI
 import SwiftData
+import HLModels
 
 // MARK: 大模型 API 与厂商设置界面
 struct APIKeysView: View {
     // 查询所有 APIKeys、所有模型与模型信息
-    @Query var apiKeys: [APIKeys]
+    @Query(filter: APIKeys.activeProviders) var apiKeys: [APIKeys]
     @Query var allModels: [AllModels]
     
     // 环境中的 SwiftData 上下文
@@ -181,6 +182,8 @@ private struct EditKeyContent: View {
     @State private var testErrorMessage: String? = nil
     @State private var isInquiring = false
     @State private var inquiryResult: Double? = nil
+    @State private var quotaSummary: String? = nil
+    @State private var quotaError: String? = nil
     @State private var showModelManagement = false
     @State private var selectedTestModelName: String = ""
 
@@ -283,10 +286,26 @@ private struct EditKeyContent: View {
                         set: { key.key = $0 }
                     ))
                 }
+                Section {
+                    Picker("聊天接口协议", selection: Binding(get: { key.apiType }, set: { key.apiType = $0 })) {
+                        ForEach(APIType.allCases, id: \.self) { format in
+                            Text(verbatim: format.title).tag(format)
+                        }
+                    }
+                }
+                if key.company == "QWEN" {
+                    Section("向量模型工作空间域名") {
+                        TextField("WorkspaceId.cn-beijing.maas.aliyuncs.com", text: Binding(
+                            get: { key.bailianEmbeddingHost ?? "" }, set: { key.bailianEmbeddingHost = $0 }
+                        ))
+                        .textInputAutocapitalization(.never).autocorrectionDisabled()
+                        .keyboardType(.URL)
+                    }
+                }
                 // 自定义供应商或LAN供应商显示请求地址设置
                 if key.company == "LAN" || key.from == .custom {
                     Section(header: Text("请求地址（URL）")) {
-                        Text(verbatim: "例如：http://127.0.0.1:1234/v1/chat/completions")
+                        Text(verbatim: key.apiType.exampleEndpoint)
                             .font(.caption)
                         TextField("请输入请求地址", text: Binding(
                             get: { key.requestURL ?? "" },
@@ -335,7 +354,7 @@ private struct EditKeyContent: View {
                         }
                     }
                 }
-                if key.company == "DEEPSEEK" || key.company == "SILICONCLOUD" {
+                if key.company == "DEEPSEEK" {
                     // 余额查询及状态显示
                     Section {
                         HStack {
@@ -347,10 +366,43 @@ private struct EditKeyContent: View {
                             if isInquiring {
                                 ProgressView()
                             } else if let result = inquiryResult {
-                                Text(result == -999 ? "该厂商暂未支持" : "¥\(result)")
+                                Text("¥\(result)")
                                     .foregroundColor(result < 10 ? .red : .green)
                             }
                         }
+                    }
+                }
+                if key.company == "MINIMAX_MPLAN" {
+                    Section {
+                        HStack {
+                            Button("查询套餐剩余额度") {
+                                queryMiniMaxQuota(for: key)
+                            }
+                            .disabled(isInquiring)
+                            Spacer()
+                            if isInquiring {
+                                ProgressView()
+                            }
+                        }
+                        if let quotaSummary {
+                            Text(verbatim: quotaSummary)
+                                .font(.caption)
+                                .foregroundColor(.secondary)
+                        }
+                        if let quotaError {
+                            Text(verbatim: quotaError)
+                                .font(.caption)
+                                .foregroundColor(.hlOrange)
+                        }
+                    } footer: {
+                        Text("请使用以 sk-cp- 开头的 MiniMax M Plan 套餐密钥。")
+                    }
+                }
+                if key.company == "ZHIPU_CODING" {
+                    Section {
+                        Text("请使用智谱 GLM Coding Plan 专用密钥。通用客户端在高峰期可能采用次级调度。")
+                            .font(.footnote)
+                            .foregroundColor(.secondary)
                     }
                 }
                 // 刷新模型列表按钮和已添加模型展示（仅对支持的厂商显示）
@@ -407,19 +459,9 @@ private struct EditKeyContent: View {
             }
     }
     
-    /// 判断是否应该显示模型刷新按钮
     private func shouldShowModelRefresh(for key: APIKeys) -> Bool {
-        // 自定义供应商和 LAN 不显示
-        if key.from == .custom || key.company == "LAN" {
-            return false
-        }
-        // 本地、翰林等特殊厂商不显示
         guard let company = key.company?.uppercased() else { return false }
-        if company == "LOCAL" || company == "HANLIN" || company == "HANLIN_OPEN" {
-            return false
-        }
-        // 支持 OpenAI 兼容接口的厂商
-        return true
+        return !["LOCAL", "HANLIN", "HANLIN_OPEN", "LAN"].contains(company)
     }
 
     // MARK: - API 测试与查询
@@ -439,7 +481,7 @@ private struct EditKeyContent: View {
                 apiKey: key.key ?? "",
                 requestURL: key.requestURL ?? "",
                 company: key.company ?? "",
-                modelName: modelToTest
+                format: key.apiType, modelName: restoreBaseModelName(from: modelToTest)
             )
             testResult = result.0
             testErrorMessage = result.1
@@ -453,20 +495,31 @@ private struct EditKeyContent: View {
         inquiryResult = nil
         Task {
             defer { isInquiring = false }
-            guard let company = key.company?.uppercased(),
+            guard key.company == "DEEPSEEK",
                   let token = key.key, !token.isEmpty else { return }
             do {
-                switch company {
-                case "DEEPSEEK":
-                    inquiryResult = try await fetchDeepSeekBalance(token: token)
-                case "SILICONCLOUD":
-                    inquiryResult = try await fetchSiliconFlowBalance(token: token)
-                default:
-                    inquiryResult = -999
-                }
+                inquiryResult = try await fetchDeepSeekBalance(token: token)
             } catch {
                 print("余额查询失败：\(error)")
                 inquiryResult = nil
+            }
+        }
+    }
+
+    /// 查询 MiniMax M Plan 套餐剩余额度
+    private func queryMiniMaxQuota(for key: APIKeys) {
+        isInquiring = true
+        quotaSummary = nil
+        quotaError = nil
+        Task {
+            defer { isInquiring = false }
+            guard let token = key.key, !token.isEmpty else { return }
+            do {
+                let configured = key.requestURL.flatMap(URL.init(string:))
+                let remains = try await MiniMaxPlanQuota.fetch(token: token, configuredURL: configured)
+                quotaSummary = MiniMaxPlanQuota.formatSummary(remains)
+            } catch {
+                quotaError = error.localizedDescription
             }
         }
     }
@@ -535,21 +588,6 @@ extension APIKeysView {
         return !(company == "LOCAL" || company == "HANLIN" || company == "HANLIN_OPEN")
     }
 
-    /// 判断是否应该显示模型刷新按钮
-    private func shouldShowModelRefresh(for key: APIKeys) -> Bool {
-        // 自定义供应商和 LAN 不显示
-        if key.from == .custom || key.company == "LAN" {
-            return false
-        }
-        // 本地、翰林等特殊厂商不显示
-        guard let company = key.company?.uppercased() else { return false }
-        if company == "LOCAL" || company == "HANLIN" || company == "HANLIN_OPEN" {
-            return false
-        }
-        // 支持 OpenAI 兼容接口的厂商
-        return true
-    }
-
     // MARK: 新增自定义供应商界面
     @ViewBuilder
     private func addCustomProviderView() -> some View {
@@ -566,6 +604,7 @@ struct AddCustomProviderForm: View {
 
     @State private var providerName: String = ""
     @State private var apiKey: String = ""
+    @State private var apiType: APIType = .openAI
     @State private var requestURL: String = ""
     @State private var showValidationError = false
     @State private var validationMessage = ""
@@ -580,10 +619,6 @@ struct AddCustomProviderForm: View {
                         .frame(width: 50, height: 50)
                         .padding()
 
-                    Text("添加自定义 API 供应商，使用兼容 OpenAI 格式的 API 服务")
-                        .font(.footnote)
-                        .multilineTextAlignment(.center)
-                        .padding(.bottom)
                 }
                 .frame(maxWidth: .infinity, alignment: .center)
             }
@@ -597,7 +632,12 @@ struct AddCustomProviderForm: View {
             }
 
             Section(header: Text("请求地址（URL）")) {
-                Text("例如：https://api.example.com/v1/chat/completions")
+                Picker("聊天接口协议", selection: $apiType) {
+                    ForEach(APIType.allCases, id: \.self) { format in
+                        Text(verbatim: format.title).tag(format)
+                    }
+                }
+                Text(verbatim: apiType.exampleEndpoint)
                     .font(.caption)
                     .foregroundColor(.secondary)
 
@@ -606,7 +646,7 @@ struct AddCustomProviderForm: View {
                     .autocapitalization(.none)
                     .autocorrectionDisabled()
 
-                if !requestURL.isEmpty && !requestURL.hasSuffix("/v1/chat/completions") {
+                if apiType == .openAI && !requestURL.isEmpty && !requestURL.hasSuffix("/v1/chat/completions") {
                     Button("补全 /v1/chat/completions") {
                         completeURL()
                     }
@@ -615,11 +655,7 @@ struct AddCustomProviderForm: View {
                 }
             }
 
-            Section {
-                Text("💡 提示：此功能适用于兼容 OpenAI API 格式的服务，如 LocalAI、Ollama 等本地部署服务，或其他第三方 API 服务")
-                    .font(.footnote)
-                    .foregroundColor(.secondary)
-            }
+
         }
         .navigationTitle("新增自定义供应商")
         .navigationBarTitleDisplayMode(.inline)
@@ -704,7 +740,7 @@ struct AddCustomProviderForm: View {
             requestURL: trimmedURL,
             isHidden: false, // 默认启用
             help: "自定义 API 供应商",
-            apiType: .openAI,
+            apiType: apiType,
             from: .custom,
             timestamp: Date()
         )
@@ -1525,7 +1561,7 @@ struct CodeSettingView: View {
             
             Section(header: Text("功能列表")) {
                 Label("渲染网页内容", systemImage: "macwindow.badge.plus")
-                Label("运行程序代码", systemImage: "apple.terminal")
+                Label("在本机运行 Python", systemImage: "apple.terminal")
             }
         }
         .navigationTitle("代码执行")

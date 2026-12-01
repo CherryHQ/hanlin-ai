@@ -19,6 +19,10 @@ class KnowledgeRecords {
     var icon: String? // 图标
     var color: String? // 颜色
     var content: String? // 内容
+    var taggedVectorRows: Bool = false
+    var vectorRowCount: Int?
+    var vectorGeneration: UUID?
+    var embeddingModelKey: String?
     var isEmbedding: Bool = false // 是否已经向量化
     @Relationship(deleteRule: .cascade)
     var chunks: [KnowledgeChunk]?

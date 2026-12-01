@@ -7,13 +7,28 @@
 
 import SwiftData
 import Foundation
+import HLModels
 
 // MARK: - 模型数据预加载
 func preloadModelDataIfNeeded(context: ModelContext) {
     do {
-        let fetchDescriptor = FetchDescriptor<AllModels>()
+        let fetchDescriptor = FetchDescriptor<AllModels>(sortBy: [SortDescriptor(\AllModels.position)])
         let existingData = try context.fetch(fetchDescriptor)
         
+        // Older conversations save their selected model as an index in position order.
+        let predefinedModels = getModelList()
+        let predefinedModelNames = Set(predefinedModels.compactMap(\.name))
+        func shouldRemovePreset(_ model: AllModels) -> Bool {
+            guard model.systemProvision, model.company != "LOCAL", let name = model.name else { return false }
+            return !predefinedModelNames.contains(name)
+        }
+        let retiringModels = existingData.contains(where: shouldRemovePreset)
+        let previousSelections: [(ChatRecords, UUID)] = retiringModels
+            ? try context.fetch(FetchDescriptor<ChatRecords>()).compactMap { chat in
+                guard let index = chat.useModel, existingData.indices.contains(index) else { return nil }
+                return (chat, existingData[index].id)
+            } : []
+
         // 删除无效数据：如果 name 为空，则视为无效
         var validModelsMap: [String: AllModels] = [:]
         var modelsToDelete: [AllModels] = []
@@ -31,9 +46,9 @@ func preloadModelDataIfNeeded(context: ModelContext) {
         }
         
         // 更新或插入预定义模型数据
-        let predefinedModels = getModelList()  // 预定义模型列表
         for model in predefinedModels {
             if let name = model.name, let existingModel = validModelsMap[name] {
+                guard existingModel.systemProvision || existingModel.company == model.company else { continue }
                 // 若记录已存在，则更新（系统预置的才更新部分字段）
                 if existingModel.systemProvision {
 //                    existingModel.displayName = model.displayName
@@ -64,6 +79,17 @@ func preloadModelDataIfNeeded(context: ModelContext) {
         
         // 增加逻辑：确保所有本地模型的 systemProvision 设为 false
         for model in existingData {
+            if let company = model.company, let stored = model.name {
+                let id = restoreBaseModelName(from: stored)
+                if RetiredModelIDs.contains(company: company, model: id) { model.isHidden = true }
+                if ProviderProfile.requiresThinking(company: company, model: id) {
+                    model.supportsReasoning = true
+                    model.supportReasoningChange = false
+                }
+            }
+            if RetiredProvider.contains(model.company) {
+                model.isHidden = true
+            }
             if model.company == "LOCAL" {
                 model.systemProvision = false
                 print("更新本地模型 systemProvision: \(model.name ?? "Unknown") -> false")
@@ -73,14 +99,10 @@ func preloadModelDataIfNeeded(context: ModelContext) {
         // 删除数据库中多余的系统预置模型：
         // 如果记录是系统预置（systemProvision 为 true），
         // 且名称不在预定义列表中，且 company 不为 "LOCAL"，则删除
-        let predefinedModelNames = Set(predefinedModels.map { $0.name })
         for model in existingData {
-            if model.systemProvision,
-               let name = model.name,
-               !predefinedModelNames.contains(name),
-               model.company != "LOCAL" {
+            if shouldRemovePreset(model) {
                 context.delete(model)
-                print("删除冗余系统模型：\(name)")
+                print("删除冗余系统模型：\(model.name ?? "")")
             }
         }
         
@@ -90,6 +112,14 @@ func preloadModelDataIfNeeded(context: ModelContext) {
             print("删除无效/重复模型：\(model.name ?? "Unknown")")
         }
         
+        if !previousSelections.isEmpty {
+            let remaining = try context.fetch(fetchDescriptor)
+            let positions = Dictionary(remaining.enumerated().map { ($1.id, $0) }, uniquingKeysWith: { first, _ in first })
+            for (chat, id) in previousSelections {
+                let index = positions[id] ?? -1
+                if chat.useModel != index { chat.useModel = index }
+            }
+        }
         try context.save()
         print("模型数据同步完成")
         
@@ -188,10 +218,6 @@ func preloadAPIKeysIfNeeded(context: ModelContext) {
                         existingKey.help = predefinedKey.help
                         print("更新 API Key \(name) 的 help 为：\(predefinedKey.help)")
                     }
-                    if existingKey.apiType != predefinedKey.apiType {
-                        existingKey.apiType = predefinedKey.apiType
-                        print("更新 API Key \(name) 的 apiType 为：\(predefinedKey.apiType.rawValue)")
-                    }
                     if existingKey.from != predefinedKey.from {
                         existingKey.from = predefinedKey.from
                         print("更新 API Key \(name) 的 from 为：\(predefinedKey.from.rawValue)")
@@ -212,6 +238,11 @@ func preloadAPIKeysIfNeeded(context: ModelContext) {
                let company = existingKey.company?.uppercased(),
                company != "LAN",
                company != "LOCAL" {
+                if RetiredProvider.contains(company), existingKey.key?.isEmpty == false {
+                    existingKey.isHidden = true
+                    existingKey.requestURL = nil
+                    continue
+                }
                 context.delete(existingKey)
                 print("删除冗余系统 API Key：\(name)")
             }
@@ -426,20 +457,10 @@ func preloadToolKeysIfNeeded(context: ModelContext) {
 // MARK: - UserInfo 预加载（保证仅存在一条记录，保留最早数据）
 func preloadUserInfoIfNeeded(context: ModelContext) {
     do {
-        let fetchDescriptor = FetchDescriptor<UserInfo>()
+        let fetchDescriptor = FetchDescriptor<UserInfo>(sortBy: [SortDescriptor(\UserInfo.timestamp)])
         let existingData = try context.fetch(fetchDescriptor)
-
-        if existingData.count > 1 {
-            print("发现多个 UserInfo，执行去重...")
-            // 将数据按时间从早到晚排序
-            let sortedData = existingData.sorted { $0.timestamp < $1.timestamp }
-
-            // 默认保留最早创建的那一条记录
-            let kept = sortedData.first
-
-            for info in sortedData where info != kept {
-                context.delete(info)
-            }
+        for duplicate in existingData.dropFirst() {
+            context.delete(duplicate)
         }
 
         // 如果数据库中没有 UserInfo，则插入默认值
@@ -455,25 +476,33 @@ func preloadUserInfoIfNeeded(context: ModelContext) {
             print("新增默认 UserInfo")
         }
 
-        // 清理含有 hanlin（不区分大小写）的模型配置
-        if let userInfo = existingData.first {
-            // 检测 chooseEmbeddingModel
-            if let embeddingModel = userInfo.chooseEmbeddingModel,
-               embeddingModel.lowercased().contains("hanlin") {
-                userInfo.chooseEmbeddingModel = ""
-                print("清除 chooseEmbeddingModel（含有 hanlin）: \(embeddingModel)")
+        // Only the exact retired built-ins are eligible. A custom model can reuse their names.
+        if let user = existingData.first {
+            let retired: Set<String> = [
+                "yi-lightning", "yi-vision-v2", "qwen3-max_repeat_iflow",
+                "glm-4v-flash_hanlin", "glm-4.5-flash_hanlin", "Qwen/Qwen3-8B_hanlin",
+                "glm-4.5-flash_hanlin_agent_000001", "glm-4.5-flash_hanlin_agent_000002",
+                "glm-4.5-flash_hanlin_agent_000003", "glm-4.5-flash_hanlin_agent_000005"
+            ]
+            var allRetiredSelections = retired
+            for (company, ids) in RetiredModelIDs.byCompany {
+                allRetiredSelections.formUnion(ids)
+                allRetiredSelections.formUnion(ids.map { $0 + "_repeat_" + company })
             }
-            // 检测 optimizationTextModel
-            if userInfo.optimizationTextModel.lowercased().contains("hanlin") {
-                let oldValue = userInfo.optimizationTextModel
-                userInfo.optimizationTextModel = ""
-                print("清除 optimizationTextModel（含有 hanlin）: \(oldValue)")
+            if allRetiredSelections.contains(user.optimizationTextModel) || allRetiredSelections.contains(user.optimizationVisualModel) {
+                let available = Set(try context.fetch(FetchDescriptor<AllModels>()).compactMap { model in
+                    if RetiredProvider.contains(model.company) { return nil as String? }
+                    if let stored = model.name, RetiredModelIDs.contains(company: model.company, model: restoreBaseModelName(from: stored)) {
+                        return nil
+                    }
+                    return model.name
+                })
+                let removed = allRetiredSelections.subtracting(available)
+                if removed.contains(user.optimizationTextModel) { user.optimizationTextModel = "" }
+                if removed.contains(user.optimizationVisualModel) { user.optimizationVisualModel = "" }
             }
-            // 检测 optimizationVisualModel
-            if userInfo.optimizationVisualModel.lowercased().contains("hanlin") {
-                let oldValue = userInfo.optimizationVisualModel
-                userInfo.optimizationVisualModel = ""
-                print("清除 optimizationVisualModel（含有 hanlin）: \(oldValue)")
+            if user.chooseEmbeddingModel == "Hanlin-BAAI/bge-m3" {
+                user.chooseEmbeddingModel = ""
             }
         }
 
@@ -526,6 +555,7 @@ func clearOrphanData(context: ModelContext) {
     // 使用 try? 避免在此处写 do/catch，若失败则返回空数组
     let orphanMessages = (try? context.fetch(messagesFetchDescriptor)) ?? []
     for message in orphanMessages {
+        LocalModelReplay.remove(message)
         context.delete(message)
         print("删除孤立的 ChatMessage: \(message.id)")
     }

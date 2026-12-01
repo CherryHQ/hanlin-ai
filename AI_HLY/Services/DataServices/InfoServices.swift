@@ -8,6 +8,7 @@
 import Foundation
 import SwiftUI
 import SwiftData
+import HLModels
 
 // 从Bundle获取API密钥配置
 func getEnvironmentVariable(_ name: String) -> String {
@@ -66,10 +67,8 @@ func getModelList() -> [AllModels] {
         AllModels(name: "doubao-seed-1-6-flash-250828", displayName: "Doubao1.6-Flash", identity: "model", position: 24, company: "DOUBAO", price: 2, isHidden: true, supportsSearch: true, supportsMultimodal:true, supportsReasoning: true, supportReasoningChange: true, supportsToolUse: true),
         
         // MARK: Deepseek
-        // 0.005
-        AllModels(name: "deepseek-chat", displayName: "DeepSeek-Chat", identity: "model", position: 29, company: "DEEPSEEK", price: 2, isHidden: true, supportsSearch: true, supportsToolUse: true),
-        // 0.01
-        AllModels(name: "deepseek-reasoner", displayName: "DeepSeek-Reasoner", identity: "model", position: 30, company: "DEEPSEEK", price: 3, isHidden: true, supportsSearch: true, supportsReasoning: true, supportsToolUse: true),
+        AllModels(name: "deepseek-flash", displayName: "DeepSeek Flash", identity: "model", position: 29, company: "DEEPSEEK", price: 2, isHidden: true, supportsSearch: true, supportsMultimodal: true, supportsReasoning: true, supportReasoningChange: true, supportsToolUse: true),
+        AllModels(name: "deepseek-v4-pro", displayName: "DeepSeek V4 Pro", identity: "model", position: 30, company: "DEEPSEEK", price: 3, isHidden: true, supportsSearch: true, supportsReasoning: true, supportReasoningChange: true, supportsToolUse: true),
         
         // MARK: 百度
         // 免费
@@ -93,29 +92,21 @@ func getModelList() -> [AllModels] {
         // 0.08
         AllModels(name: "hunyuan-turbo-vision", displayName: "Hunyuan-Vision-Turbo", identity: "model", position: 41, company: "HUNYUAN", price: 3, isHidden: true, supportsSearch: true, supportsMultimodal: false, supportsReasoning: false),
         
-        // MARK: Yi
-        // 0.00099
-        AllModels(name: "yi-lightning", displayName: "Yi-Light", identity: "model", position: 42, company: "YI", price: 1, isHidden: true, supportsSearch: true, supportsToolUse: true),
-        // 0.006
-        AllModels(name: "yi-vision-v2", displayName: "Yi-Vision", identity: "model", position: 43, company: "YI", price: 3, isHidden: true, supportsSearch: true, supportsMultimodal: true),
-        
         // MARK: Kimi
         // 0.006
-        AllModels(name: "kimi-k2-0905-preview", displayName: "Kimi-K2", identity: "model", position: 44, company: "KIMI", price: 2, isHidden: true, supportsSearch: true, supportsToolUse: true),
+        AllModels(name: "kimi-k3.1-pro", displayName: "Kimi K3.1 Pro", identity: "model", position: 44, company: "KIMI", price: 2, isHidden: true, supportsSearch: true, supportsMultimodal: true, supportsReasoning: true, supportsToolUse: true),
         
         // MARK: 阶跃星辰
-        // 0.0015
-        AllModels(name: "step-2-mini", displayName: "Step2-Mini", identity: "model", position: 46, company: "STEP", price: 2, isHidden: true, supportsSearch: true, supportsToolUse: true),
-        // 0.0525
-        AllModels(name: "step-3", displayName: "Step3", identity: "model", position: 48, company: "STEP", price: 2, isHidden: true, supportsSearch: true, supportsMultimodal: true),
-        
+        AllModels(name: "step-1o-turbo-vision", displayName: "Step-1o Turbo Vision", identity: "model", position: 46, company: "STEP", price: 2, isHidden: true, supportsSearch: true, supportsMultimodal: true),
+        AllModels(name: "step-3.7-flash", displayName: "Step 3.7 Flash", identity: "model", position: 48, company: "STEP", price: 2, isHidden: true, supportsSearch: true, supportsMultimodal: true, supportsReasoning: true, supportsToolUse: true),
+
         // MARK: 讯飞星火
         // 0.0015
         AllModels(name: "lite", displayName: "Spark-Lite", identity: "model", position: 50, company: "SPARK", price: 0, isHidden: true, supportsSearch: true, supportsToolUse: true),
         
         // MARK: MiniMax
         // 0.0045
-        AllModels(name: "MiniMax-M2", displayName: "MiniMax-M2", identity: "model", position: 50, company: "MINIMAX", price: 2, isHidden: true, supportsSearch: true, supportsToolUse: true),
+        AllModels(name: "MiniMax-M3.1-Flash", displayName: "MiniMax M3.1 Flash", identity: "model", position: 50, company: "MINIMAX", price: 2, isHidden: true, supportsSearch: true, supportsMultimodal: true, supportsReasoning: true, supportsToolUse: true),
         
         // MARK: SiliconCloud
         // 0
@@ -145,15 +136,11 @@ func getModelList() -> [AllModels] {
         // 0.0016425
         AllModels(name: "gpt-5-nano", displayName: "GPT5-Nano", identity: "model", position: 72, company: "OPENAI", price: 1, isHidden: true, supportsSearch: true, supportsMultimodal: true, supportsToolUse: true),
         // 0.292
-        AllModels(name: "dall-e-3", displayName: "DALL-E-3", identity: "model", position: 82, company: "OPENAI", price: 3, isHidden: true, supportsTextGen: false, supportsImageGen: true),
-        // 0.292
         AllModels(name: "gpt-image-1", displayName: "GPT-Image-1", identity: "model", position: 83, company: "OPENAI", price: 3, isHidden: true, supportsTextGen: false, supportsImageGen: true),
         
         // MARK: Gemini
         // 0.004745
         AllModels(name: "gemini-3-flash-preview", displayName: "Gemini3-Flash", identity: "model", position: 85, company: "GOOGLE", price: 2, isHidden: true, supportsSearch: true, supportsMultimodal: true, supportsToolUse: true),
-        // 0.0136875
-        AllModels(name: "gemini-3-pro-preview", displayName: "Gemini3-Pro", identity: "model", position: 87, company: "GOOGLE", price: 3, isHidden: true, supportsSearch: true, supportsMultimodal: true, supportsToolUse: true),
         
         // MARK: Claude
         // 0.035
@@ -174,6 +161,7 @@ func getModelList() -> [AllModels] {
         AllModels(name: "grok-2-image", displayName: "Grok-2-Image", identity: "model", position: 97, company: "XAI", price: 3, isHidden: true, supportsTextGen: false, supportsImageGen: true),
         
         // MARK: PERPLEXITY
+        AllModels(name: "perplexity/auto", displayName: "Perplexity Auto", identity: "model", position: 98, company: "PERPLEXITY_ORCHESTRATOR", price: 3, isHidden: true),
         // 0.0073
         AllModels(name: "sonar", displayName: "Sonar", identity: "model", position: 98, company: "PERPLEXITY", price: 3, isHidden: true, supportsSearch: true, supportsMultimodal: false, supportsReasoning: false),
         // 0.0657
@@ -196,7 +184,7 @@ func getModelList() -> [AllModels] {
         AllModels(name: "gemini-1.5-pro-latest_repeat_n1n", displayName: "Gemini1.5-Pro(n1n)", identity: "model", position: 106, company: "N1N", price: 3, isHidden: true, supportsSearch: true, supportsMultimodal: true, supportsReasoning: true, supportsToolUse: true),
         
         // MARK: XIAOMI MIMO
-        AllModels(name: "mimo-v2-flash", displayName: "MIMO-V2-Flash", identity: "model", position: 106, company: "MIMO", price: 1, isHidden: true, supportsSearch: true, supportsToolUse: true),
+        AllModels(name: "mimo-v2.6-flash", displayName: "MiMo V2.6 Flash", identity: "model", position: 106, company: "MIMO", price: 1, isHidden: true, supportsSearch: true, supportsMultimodal: true, supportsReasoning: true, supportReasoningChange: true, supportsToolUse: true),
         
         // MARK: LONGCAT
         AllModels(name: "LongCat-Flash-Chat", displayName: "LongCat-Flash-Chat", identity: "model", position: 106, company: "LONGCAT", price: 0, isHidden: true, supportsSearch: true, supportsToolUse: true),
@@ -210,8 +198,6 @@ func getModelList() -> [AllModels] {
         // MARK: POE
         AllModels(name: "gemini-3-pro_repeat_poe", displayName: "Gemini3-Pro(POE)", identity: "model", position: 106, company: "POE", price: 3, isHidden: true, supportsSearch: true, supportsMultimodal: true, supportsReasoning: true, supportsToolUse: true),
         
-        // MARK: IFLOW
-        AllModels(name: "qwen3-max_repeat_iflow", displayName: "Qwen3-Max(iFlow)", identity: "model", position: 106, company: "IFLOW", price: 3, isHidden: true, supportsSearch: true, supportsReasoning: true, supportsToolUse: true),
     ]
     
     // 2. 用 enumerated() 给它们重新加上正确的 position 值
@@ -268,6 +254,15 @@ func getKeyList() -> [APIKeys] {
             key: "",
             requestURL: "https://open.bigmodel.cn/api/paas/v4/chat/completions",
             help: "https://bigmodel.cn/usercenter/proj-mgmt/apikeys",
+            from: .system
+        ),
+        APIKeys(
+            name: "ZHIPU_CODING_API_KEY",
+            company: "ZHIPU_CODING",
+            key: "",
+            requestURL: "https://open.bigmodel.cn/api/anthropic/v1/messages",
+            help: "https://docs.bigmodel.cn/cn/coding-plan/quick-start",
+            apiType: .anthropic,
             from: .system
         ),
         APIKeys(
@@ -342,14 +337,6 @@ func getKeyList() -> [APIKeys] {
             from: .system
         ),
         APIKeys(
-            name: "YI_API_KEY",
-            company: "YI",
-            key: "",
-            requestURL: "https://api.lingyiwanwu.com/v1/chat/completions",
-            help: "https://platform.lingyiwanwu.com/apikeys",
-            from: .system
-        ),
-        APIKeys(
             name: "HUNYUAN_API_KEY",
             company: "HUNYUAN",
             key: "",
@@ -371,6 +358,14 @@ func getKeyList() -> [APIKeys] {
             key: "",
             requestURL: "https://qianfan.baidubce.com/v2/chat/completions",
             help: "https://console.bce.baidu.com/iam/#/iam/accesslist",
+            from: .system
+        ),
+        APIKeys(
+            name: "PERPLEXITY_ORCHESTRATOR_API_KEY",
+            company: "PERPLEXITY_ORCHESTRATOR",
+            key: "",
+            requestURL: "https://api.perplexity.ai/orchestrator/v1/chat/completions",
+            help: "https://docs.perplexity.ai/docs/orchestrator/quickstart",
             from: .system
         ),
         APIKeys(
@@ -408,8 +403,17 @@ func getKeyList() -> [APIKeys] {
             name: "MINIMAX_API_KEY",
             company: "MINIMAX",
             key: "",
-            requestURL: "https://api.minimax.chat/v1/text/chatcompletion_v2",
+            requestURL: "https://api.minimax.cn/v1/chat/completions",
             help: "https://platform.minimaxi.com/user-center/basic-information/interface-key",
+            from: .system
+        ),
+        APIKeys(
+            name: "MINIMAX_MPLAN_API_KEY",
+            company: "MINIMAX_MPLAN",
+            key: "",
+            requestURL: "https://api.minimax.cn/anthropic/v1/messages",
+            help: "https://platform.minimax.cn/docs/m-plan/faq.md",
+            apiType: .anthropic,
             from: .system
         ),
         APIKeys(
@@ -450,14 +454,6 @@ func getKeyList() -> [APIKeys] {
             key: "",
             requestURL: "https://api.poe.com/v1/chat/completions",
             help: "https://poe.com/api/keys",
-            from: .system
-        ),
-        APIKeys(
-            name: "IFLOW_API_KEY",
-            company: "IFLOW",
-            key: "",
-            requestURL: "https://apis.iflow.cn/v1/chat/completions",
-            help: "https://platform.iflow.cn/profile?tab=apiKey",
             from: .system
         ),
         APIKeys(
@@ -854,7 +850,7 @@ func getCompanyIcon(for companyName: String) -> String {
         return "hanlin"
     case "HANLIN_OPEN":
         return "hanlin"
-    case "ZHIPUAI":
+    case "ZHIPUAI", "ZHIPU_CODING":
         return isDarkMode ? "zhipuai_dark" : "zhipuai"
     case "QWEN":
         return "qwen"
@@ -886,8 +882,6 @@ func getCompanyIcon(for companyName: String) -> String {
         return isDarkMode ? "lm_studio_dark" : "lm_studio"
     case "WENXIN":
         return "wenxin"
-    case "YI":
-        return isDarkMode ? "yi_dark" : "yi"
     case "HUNYUAN":
         return "hunyuan"
     case "STEP":
@@ -906,7 +900,7 @@ func getCompanyIcon(for companyName: String) -> String {
         return "tiangong"
     case "SPARK":
         return "spark"
-    case "PERPLEXITY":
+    case "PERPLEXITY", "PERPLEXITY_ORCHESTRATOR":
         return "perplexity"
     case "OPENROUTER":
         return isDarkMode ? "openrouter_dark" : "openrouter"
@@ -934,7 +928,7 @@ func getCompanyIcon(for companyName: String) -> String {
         return isDarkMode ? "qweather_dark" : "qweather"
     case "OPENWEATHER":
         return "openweather"
-    case "MINIMAX":
+    case "MINIMAX", "MINIMAX_MPLAN":
         return "minimax"
     case "CHERRY_IN":
         return "cherry"
@@ -948,8 +942,6 @@ func getCompanyIcon(for companyName: String) -> String {
         return isDarkMode ? "poe_dark" : "poe"
     case "AIHUBMIX":
         return "aihubmix"
-    case "IFLOW":
-        return "iflow"
     case "N1N":
         return "n1n"
     default:
@@ -1057,26 +1049,28 @@ func gradient(for index: Int) -> LinearGradient {
 
 /// 还原 Agent 模型名为基座模型名
 func restoreBaseModelName(from agentModelName: String) -> String {
-    // 1. 去掉 "_agent_<UUID>" 部分
-    guard let baseName = agentModelName.components(separatedBy: "_agent_").first else {
-        return agentModelName
-    }
-    guard let baseName = baseName.components(separatedBy: "_repeat_").first else {
-        return baseName
-    }
-    if baseName.hasSuffix("_hanlin") {
-        return String(baseName.dropLast("_hanlin".count))
-    } else {
-        return baseName
-    }
+    ModelIdentifier.wireName(agentModelName)
 }
 
 struct EmbeddingModel: Identifiable {
+    var bailianWorkspace: BailianWorkspace?
+    var fromDirectory = false
+    func matchesEmbeddingWorkspace(_ configuredHost: String?) -> Bool {
+        guard company == "QWEN" else { return true }
+        let host = (configuredHost ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        if host.isEmpty { return bailianWorkspace == nil }
+        guard let configured = BailianWorkspace(host: host) else { return false }
+        return configured == bailianWorkspace
+    }
+    var selectionKey: String { fromDirectory ? vectorSpaceKey : name }
+    var deviceRevision: Int? = nil
+    var isDeviceModel: Bool { deviceRevision != nil }
+    var vectorSpaceKey: String { company + (bailianWorkspace.map { "@" + $0.host } ?? "") + "/" + name + (deviceRevision.map { "/r" + String($0) } ?? "") }
     let id = UUID()
     var name: String          // 模型名称（如 text-embedding-v3）
     var displayName: String   // 显示名称
     var company: String       // 公司名称（如 阿里云 / OpenAI）
-    var dimension: Int        // 向量维度（如 1024）
+    var dimension: Int?       // 向量维度（如 1024）
     var requestURL: String    // 嵌入请求的 URL
     var price: Double         // 单次调用价格（如 0.0001 / 每千 tokens）
 }
@@ -1132,7 +1126,31 @@ func getEmbeddingModelList() -> [EmbeddingModel] {
             price: 0.000146
         ),
     ]
-    return models
+    let local = DeviceKnowledgeEmbedding.models.map { descriptor in
+        let scripts = descriptor.scripts.map { Locale.current.localizedString(forScriptCode: $0) ?? $0 }.joined(separator: " / ")
+        return EmbeddingModel(deviceRevision: descriptor.revision, name: descriptor.identifier,
+                              displayName: String(localized: "设备端向量模型") + " · " + scripts,
+                              company: "LOCAL", dimension: descriptor.dimension, requestURL: "", price: 0)
+    }
+    return local + models
+}
+
+func directoryEmbeddingModel(_ directory: EmbeddingDirectory, id: String, title: String? = nil, workspace: BailianWorkspace? = nil) -> EmbeddingModel {
+    EmbeddingModel(bailianWorkspace: workspace, fromDirectory: true, name: id, displayName: title ?? id, company: directory.rawValue,
+                   dimension: nil, requestURL: (workspace?.endpoint ?? directory.endpoint).absoluteString, price: 0)
+}
+
+func selectedKnowledgeModel(_ name: String?) -> EmbeddingModel? {
+    let models = getEmbeddingModelList()
+    guard let name, !name.isEmpty else { return models.first(where: \.isDeviceModel) }
+    if let preset = models.first(where: { $0.name == name || $0.vectorSpaceKey == name }) { return preset }
+    let parts = name.split(separator: "/", maxSplits: 1, omittingEmptySubsequences: false)
+    guard parts.count == 2, !parts[1].isEmpty else { return nil }
+    if parts[0].hasPrefix("QWEN@"), let workspace = BailianWorkspace(host: String(parts[0].dropFirst(5))) {
+        return directoryEmbeddingModel(.bailian, id: String(parts[1]), workspace: workspace)
+    }
+    guard let directory = EmbeddingDirectory(rawValue: String(parts[0])) else { return nil }
+    return directoryEmbeddingModel(directory, id: String(parts[1]))
 }
 
 /// 模拟获取语音模型列表，仅支持 Siri 和 gpt-4o-mini-tts

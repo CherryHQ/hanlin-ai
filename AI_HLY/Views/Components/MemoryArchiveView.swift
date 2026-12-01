@@ -16,9 +16,7 @@ struct MemoryArchiveView: View {
     @State private var searchText: String = ""
     @State private var showClearAllAlert = false
     @State private var isFeedBack: Bool = false
-    @State private var showMemorySheet = false
-    @State private var memoryContent = ""
-    @State private var memoryToEdit: MemoryArchive? = nil
+    @State private var editor: MemoryEditorSelection?
 
     // 获取用户的 useMemory 状态（默认 true）
     private var memoryEnabledBinding: Binding<Bool> {
@@ -66,81 +64,16 @@ struct MemoryArchiveView: View {
             Button("取消", role: .cancel) {}
             Button("清除", role: .destructive, action: clearAllMemories)
         }
-        .sheet(isPresented: $showMemorySheet) {
-            NavigationView {
-                ZStack {
-                    LinearGradient(
-                        gradient: Gradient(colors: [Color.hlBlue.opacity(0.2), Color.hlPurple.opacity(0.2)]),
-                        startPoint: .topLeading,
-                        endPoint: .bottomTrailing
-                    )
-                    .ignoresSafeArea()
-                    
-                    VStack(spacing: 12) {
-                        TextEditor(text: $memoryContent)
-                            .scrollContentBackground(.hidden)    // 隐藏默认滚动视图背景
-                            .background(Color.clear)             // 背景设为透明
-                            .foregroundColor(.hlBluefont)        // 文本颜色
-                    }
-                    .padding(.horizontal, 12)
-                    .visualEffect { content, proxy in
-                        content.hueRotation(Angle(degrees: proxy.frame(in: .global).origin.y / 20))
-                    }
-                }
-                .navigationTitle("记忆编辑")
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbar {
-                    ToolbarItemGroup(placement: .navigationBarLeading) {
-                        Button {
-                            isFeedBack.toggle()
-                            showMemorySheet = false
-                            memoryToEdit = nil
-                            memoryContent = ""
-                        } label: {
-                            HStack {
-                                Image(systemName: "xmark")
-                                Text("取消")
-                            }
-                            .font(.caption)
-                            .foregroundColor(.hlBluefont)
-                            .padding(6)
-                            .background(BlurView(style: .systemUltraThinMaterial))
-                            .clipShape(Capsule())
-                            .shadow(color: .hlBlue, radius: 1)
-                        }
-                        .sensoryFeedback(.impact, trigger: isFeedBack)
-                    }
-                    ToolbarItemGroup(placement: .navigationBarTrailing) {
-                        Button {
-                            isFeedBack.toggle()
-                            if let mem = memoryToEdit {
-                                mem.content = memoryContent
-                            } else {
-                                let newMem = MemoryArchive(content: memoryContent, timestamp: Date())
-                                modelContext.insert(newMem)
-                            }
-                            try? modelContext.save()
-                            showMemorySheet = false
-                            memoryToEdit = nil
-                            memoryContent = ""
-                        } label: {
-                            HStack {
-                                Image(systemName: "checkmark")
-                                Text("保存")
-                            }
-                            .font(.caption)
-                            .foregroundColor(.white)
-                            .padding(6)
-                            .background(.hlBlue)
-                            .background(BlurView(style: .systemUltraThinMaterial))
-                            .clipShape(Capsule())
-                            .shadow(color: .hlBlue, radius: 1)
-                        }
-                        .sensoryFeedback(.impact, trigger: isFeedBack)
-                    }
-                }
-            }
+        .sheet(item: $editor) { selection in MemoryEditor(selection: selection) }
+    }
+
+    private func edit(_ entry: MemoryArchive?) {
+        var sourceName: String?
+        if let id = entry?.sourceSessionID {
+            let descriptor = FetchDescriptor<ChatRecords>(predicate: #Predicate { $0.id == id })
+            sourceName = (try? modelContext.fetch(descriptor))?.first?.name ?? id.uuidString
         }
+        editor = MemoryEditorSelection(entry: entry, sourceName: sourceName)
     }
 
     private var backgroundView: some View {
@@ -160,7 +93,7 @@ struct MemoryArchiveView: View {
             let content = $0.content ?? ""
             let contentLower = content.lowercased()
             let contentPinyin = content.toPinyin().lowercased()
-            return contentLower.contains(lowerSearch) || contentPinyin.contains(lowerSearch)
+            return contentLower.contains(lowerSearch) || contentPinyin.contains(lowerSearch) || $0.category?.localizedCaseInsensitiveContains(trimmed) == true
         }
     }
 
@@ -206,7 +139,8 @@ struct MemoryArchiveView: View {
             
             if memoryEnabledBinding.wrappedValue {
                 ForEach(filteredMemories, id: \.id) { memory in
-                    memoryCard(for: memory)
+                    Button { edit(memory) } label: { memoryCard(for: memory) }
+                        .buttonStyle(.plain)
                         .listRowSeparator(.hidden)
                         .listRowBackground(Color.clear)
                         .swipeActions(edge: .trailing, allowsFullSwipe: true) {
@@ -219,9 +153,7 @@ struct MemoryArchiveView: View {
                         }
                         .swipeActions(edge: .leading, allowsFullSwipe: true) {
                             Button {
-                                memoryToEdit = memory
-                                memoryContent = memory.content ?? ""
-                                showMemorySheet = true
+                                edit(memory)
                             } label: {
                                 Label("更新", systemImage: "arrow.trianglehead.clockwise.heart")
                             }
@@ -230,9 +162,7 @@ struct MemoryArchiveView: View {
                 }
                 
                 Button(action: {
-                    memoryToEdit = nil
-                    memoryContent = ""
-                    showMemorySheet = true
+                    edit(nil)
                 }) {
                     VStack {
                         HStack {
@@ -282,6 +212,7 @@ struct MemoryArchiveView: View {
             .sensoryFeedback(.impact, trigger: isFeedBack)
             
             HStack {
+                if let category = memory.category { Text(verbatim: category).font(.footnote).foregroundStyle(.secondary) }
                 Spacer()
                 Text(formattedDate(memory.timestamp))
                     .font(.footnote)
@@ -358,5 +289,122 @@ struct MemoryArchiveView: View {
             modelContext.delete(memory)
         }
         try? modelContext.save()
+    }
+}
+
+private struct MemoryEditorSelection: Identifiable {
+    let id = UUID()
+    let entry: MemoryArchive?
+    let sourceName: String?
+}
+
+private struct MemoryEditor: View {
+    let selection: MemoryEditorSelection
+    private var memoryToEdit: MemoryArchive? { selection.entry }
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.modelContext) private var modelContext
+    @State private var isFeedBack = false
+    @State private var memoryContent: String
+    @State private var category: String
+    @State private var confidence: Double?
+    @State private var saveError = ""
+
+    init(selection: MemoryEditorSelection) {
+        self.selection = selection
+        _memoryContent = State(initialValue: selection.entry?.content ?? "")
+        _category = State(initialValue: selection.entry?.category ?? "")
+        _confidence = State(initialValue: selection.entry?.confidence)
+    }
+
+    var body: some View {
+        NavigationView {
+            ZStack {
+                LinearGradient(
+                    gradient: Gradient(colors: [Color.hlBlue.opacity(0.2), Color.hlPurple.opacity(0.2)]),
+                    startPoint: .topLeading,
+                    endPoint: .bottomTrailing
+                )
+                .ignoresSafeArea()
+
+                VStack(alignment: .leading, spacing: 12) {
+                    TextField("记忆类别", text: $category)
+                        .textFieldStyle(.roundedBorder)
+                    Toggle("记录置信度", isOn: Binding(get: { confidence != nil }, set: { confidence = $0 ? 1 : nil }))
+                    if let value = confidence {
+                        HStack {
+                            Slider(value: Binding(get: { confidence ?? 1 }, set: { confidence = $0 }), in: 0...1, step: 0.01)
+                            Text(value, format: .percent.precision(.fractionLength(0))).monospacedDigit()
+                        }
+                    }
+                    if let sourceName = selection.sourceName { LabeledContent("来源会话", value: sourceName) }
+                    if let lastUsed = memoryToEdit?.lastUsedAt { LabeledContent("最近使用", value: lastUsed.formatted()) }
+                    if !saveError.isEmpty { Text(verbatim: saveError).foregroundStyle(.red) }
+                    TextEditor(text: $memoryContent)
+                        .scrollContentBackground(.hidden)    // 隐藏默认滚动视图背景
+                        .background(Color.clear)             // 背景设为透明
+                        .foregroundColor(.hlBluefont)        // 文本颜色
+                }
+                .padding(.horizontal, 12)
+                .visualEffect { content, proxy in
+                    content.hueRotation(Angle(degrees: proxy.frame(in: .global).origin.y / 20))
+                }
+            }
+            .navigationTitle("记忆编辑")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItemGroup(placement: .navigationBarLeading) {
+                    Button {
+                        isFeedBack.toggle()
+                        dismiss()
+                    } label: {
+                        HStack {
+                            Image(systemName: "xmark")
+                            Text("取消")
+                        }
+                        .font(.caption)
+                        .foregroundColor(.hlBluefont)
+                        .padding(6)
+                        .background(BlurView(style: .systemUltraThinMaterial))
+                        .clipShape(Capsule())
+                        .shadow(color: .hlBlue, radius: 1)
+                    }
+                    .sensoryFeedback(.impact, trigger: isFeedBack)
+                }
+                ToolbarItemGroup(placement: .navigationBarTrailing) {
+                    Button {
+                        isFeedBack.toggle()
+                        let entry = memoryToEdit ?? MemoryArchive()
+                        let old = (entry.content, entry.category, entry.confidence, entry.timestamp)
+                        let name = category.trimmingCharacters(in: .whitespacesAndNewlines)
+                        entry.content = memoryContent
+                        entry.category = name.isEmpty ? nil : name
+                        entry.confidence = confidence
+                        entry.timestamp = Date()
+                        if memoryToEdit == nil { modelContext.insert(entry) }
+                        do {
+                            try modelContext.save()
+                            dismiss()
+                        } catch {
+                            if memoryToEdit == nil { modelContext.delete(entry) }
+                            else { (entry.content, entry.category, entry.confidence, entry.timestamp) = old }
+                            saveError = error.localizedDescription
+                        }
+                    } label: {
+                        HStack {
+                            Image(systemName: "checkmark")
+                            Text("保存")
+                        }
+                        .font(.caption)
+                        .foregroundColor(.white)
+                        .padding(6)
+                        .background(.hlBlue)
+                        .background(BlurView(style: .systemUltraThinMaterial))
+                        .clipShape(Capsule())
+                        .shadow(color: .hlBlue, radius: 1)
+                    }
+                    .sensoryFeedback(.impact, trigger: isFeedBack)
+                }
+            }
+        }
     }
 }

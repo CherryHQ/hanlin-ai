@@ -8,6 +8,8 @@
 
 import Foundation
 import SwiftData
+import HLModels
+import HLRuntime
 import PhotosUI
 
 // 资源数据结构体
@@ -90,6 +92,12 @@ struct CodeBlock: Identifiable, Codable, Hashable {
     var isRunning: Bool = false       // 是否正在执行（控制 loading 状态）
     var hasError: Bool = false        // 是否出错（控制红色提示）
     var isExpanded: Bool = true       // 输出区域是否展开
+    var plotPNG: Data? = nil
+    private(set) var workspaceData: Data? = nil
+    var workspace: RunWorkspace.Receipt? {
+        get { workspaceData.flatMap { try? JSONDecoder().decode(RunWorkspace.Receipt.self, from: $0) } }
+        set { workspaceData = newValue.flatMap { try? JSONEncoder().encode($0) } }
+    }
 }
 
 struct KnowledgeCard: Identifiable, Codable, Hashable {
@@ -101,6 +109,10 @@ struct KnowledgeCard: Identifiable, Codable, Hashable {
 
 @Model
 class ChatMessages {
+    var compactionNode: Data?
+    var canvasVersion: CanvasData?
+    var parentID: UUID?
+    var isSessionRoot: Bool = false
     var id: UUID = UUID()
     var role: String? = "system"
     var text: String? = nil
@@ -126,6 +138,15 @@ class ChatMessages {
     var healthData: [HealthData]? = nil
     var codeBlockData: [CodeBlock]? = nil
     var knowledgeCard: [KnowledgeCard]? = nil
+    // Older messages have no reported usage. Repeated snapshots replace the same request's counters.
+    var modelUsageData: Data?
+    var modelUsageByRound: [UUID: ModelTokenUsage] {
+        get {
+            guard let modelUsageData else { return [:] }
+            return (try? JSONDecoder().decode([UUID: ModelTokenUsage].self, from: modelUsageData)) ?? [:]
+        }
+        set { modelUsageData = try? JSONEncoder().encode(newValue) }
+    }
     var audioData: Data?
     var audioExpanded: Bool? = false
     var showCanvas: Bool? = false

@@ -8,6 +8,20 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
+enum ChatDocumentTypes {
+    static let supported: [UTType] = [
+        UTType.pdf,
+        UTType.commaSeparatedText,  // CSV
+        UTType.pythonScript,        // .py
+        UTType.plainText,           // .txt
+        UTType.json,                // JSON
+        UTType.log,                 // LOG
+        UTType.html                 // HTML
+    ] + [
+        "docx", "xlsx", "pptx", "md"
+    ].compactMap { UTType(filenameExtension: $0) } // 确保不会包含 nil 值
+}
+
 struct DocumentPicker: UIViewControllerRepresentable {
     @Binding var selectedDocumentURLs: [URL] // 绑定多文档数组
 
@@ -16,19 +30,7 @@ struct DocumentPicker: UIViewControllerRepresentable {
     }
 
     func makeUIViewController(context: Context) -> UIDocumentPickerViewController {
-        let supportedTypes: [UTType] = [
-            UTType.pdf,
-            UTType.commaSeparatedText,  // CSV
-            UTType.pythonScript,        // .py
-            UTType.plainText,           // .txt
-            UTType.json,                // JSON
-            UTType.log,                 // LOG
-            UTType.html                 // HTML
-        ] + [
-            "docx", "xlsx", "pptx", "md"
-        ].compactMap { UTType(filenameExtension: $0) } // 确保不会包含 nil 值
-
-        let picker = UIDocumentPickerViewController(forOpeningContentTypes: supportedTypes, asCopy: true)
+        let picker = UIDocumentPickerViewController(forOpeningContentTypes: ChatDocumentTypes.supported, asCopy: true)
         picker.delegate = context.coordinator
         picker.allowsMultipleSelection = true // 开启多选
         return picker
@@ -59,19 +61,7 @@ struct SingleDocumentPicker: UIViewControllerRepresentable {
     }
 
     func makeUIViewController(context: Context) -> UIDocumentPickerViewController {
-        let supportedTypes: [UTType] = [
-            UTType.pdf,
-            UTType.commaSeparatedText,
-            UTType.pythonScript,
-            UTType.plainText,
-            UTType.json,
-            UTType.log,
-            UTType.html
-        ] + [
-            "docx", "xlsx", "pptx", "md"
-        ].compactMap { UTType(filenameExtension: $0) }
-
-        let picker = UIDocumentPickerViewController(forOpeningContentTypes: supportedTypes, asCopy: true)
+        let picker = UIDocumentPickerViewController(forOpeningContentTypes: ChatDocumentTypes.supported, asCopy: true)
         picker.delegate = context.coordinator
         picker.allowsMultipleSelection = false // ❗️只允许单选
         return picker

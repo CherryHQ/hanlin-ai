@@ -8,14 +8,22 @@
 import SwiftUI
 import SwiftData
 import SafariServices
+import HLLocal
 
 struct SettingsView: View {
     
     @State private var isPushed: Bool = false  // 监听是否进入子页面
     @State private var showSafariGuide: Bool = false
     @State private var showSafariCost: Bool = false
+    @ObservedObject private var biometricLock = AppBiometricLock.shared
+    @AppStorage(LocalTextOptimizer.preferOnDeviceKey) private var preferOnDeviceFoundationModel = true
     
-    @Query var apiKeys: [APIKeys]
+    #if DEBUG
+    @AppStorage("nativeAnthropicMessages") private var nativeAnthropicMessages = false
+    @AppStorage("recordSSEFixtures") private var recordSSEFixtures = false
+    #endif
+
+    @Query(filter: APIKeys.activeProviders) var apiKeys: [APIKeys]
     @Query var searchKeys: [SearchKeys]
     @Query var userInfos: [UserInfo]
     
@@ -34,10 +42,14 @@ struct SettingsView: View {
                                   (userInfo?.optimizationVisualModel.isEmpty ?? true)
 
         // 检测是否缺少向量模型
-        let noEmbeddingModel = userInfo?.chooseEmbeddingModel?.isEmpty ?? true
+        let noEmbeddingModel = selectedKnowledgeModel(userInfo?.chooseEmbeddingModel) == nil
 
         NavigationStack {
             List {
+                #if DEBUG
+                Toggle("Anthropic Messages", isOn: $nativeAnthropicMessages)
+                Toggle("录制模型响应样本", isOn: $recordSSEFixtures)
+                #endif
                 Section(header: Text("个性化")) {
                     NavigationLink(destination: UserInfoView().onAppear { isPushed = true }.onDisappear { isPushed = false }.toolbar(.hidden, for: .tabBar)) {
                         Label("用户信息", systemImage: "person")
@@ -50,6 +62,12 @@ struct SettingsView: View {
                     }
                     NavigationLink(destination: TranslationDicView().onAppear { isPushed = true }.onDisappear { isPushed = false}.toolbar(.hidden, for: .tabBar)) {
                         Label("翻译词典", systemImage: "character.book.closed")
+                    }
+                    Toggle(isOn: $biometricLock.isEnabled) {
+                        Label("面容 ID / 密码锁定", systemImage: "faceid")
+                    }
+                    Toggle(isOn: $preferOnDeviceFoundationModel) {
+                        Label("优先使用端侧智能", systemImage: "cpu")
                     }
                 }
                 if noAPIKeys {
@@ -95,6 +113,9 @@ struct SettingsView: View {
                     }
                 }
                 Section(header: Text("工具")) {
+                    NavigationLink(destination: MCPServersView().onAppear { isPushed = true }.onDisappear { isPushed = false }.toolbar(.hidden, for: .tabBar)) {
+                        Label("MCP 服务器", systemImage: "network")
+                    }
                     NavigationLink(destination: SearchSettingView().onAppear { isPushed = true }.onDisappear { isPushed = false }.toolbar(.hidden, for: .tabBar)) {
                         Label("联网搜索", systemImage: "magnifyingglass")
                     }
@@ -121,6 +142,21 @@ struct SettingsView: View {
                     }
                 }
                 Section(header: Text("通用")) {
+                    NavigationLink {
+                        List {
+                            Section("个人自动化") {
+                                if #available(iOS 27, *) {
+                                    Label("在快捷指令中轻点添加，选择自动化，再设置触发条件，例如每天早上 8 点。", systemImage: "clock")
+                                } else {
+                                    Label("在快捷指令的「自动化」中添加触发条件，例如每天早上 8 点。", systemImage: "clock")
+                                }
+                                Label("添加「翰林晨报」或「运行技能」动作。技能和任务说明可以提前选好。", systemImage: "wand.and.stars")
+                                Label("若要保存或播报结果，在动作后添加备忘录或朗读文本。", systemImage: "text.bubble")
+                                Link("打开快捷指令", destination: URL(string: "shortcuts://")!)
+                            }
+                        }
+                        .navigationTitle("快捷指令自动化")
+                    } label: { Label("快捷指令自动化", systemImage: "bolt.circle") }
                     NavigationLink(destination: GeneralSettingsView().onAppear { isPushed = true }.onDisappear { isPushed = false }.toolbar(.hidden, for: .tabBar)) {
                         Label("通用", systemImage: "gearshape")
                     }

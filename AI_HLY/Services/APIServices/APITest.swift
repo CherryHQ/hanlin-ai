@@ -6,6 +6,7 @@
 //
 
 import Foundation
+import HLModels
 
 /// 用于测试当前填写的 API Key 和 URL 是否可用，返回布尔值
 /// - Parameters:
@@ -25,7 +26,7 @@ func testAIAPI(apiKey: String, requestURL: String, company: String) async -> (Bo
 ///   - company: 厂商名称
 ///   - modelName: 用于测试的模型名称
 /// - Returns: 测试是否通过
-func testAIAPIWithModel(apiKey: String, requestURL: String, company: String, modelName: String) async -> (Bool, String?) {
+func testAIAPIWithModel(apiKey: String, requestURL: String, company: String, format: APIType = .openAI, modelName: String) async -> (Bool, String?) {
     let isZh = Locale.preferredLanguages.first?.hasPrefix("zh") ?? true
     // 1. 检查 API Key 和 URL 是否有效
     guard !apiKey.isEmpty,
@@ -42,28 +43,6 @@ func testAIAPIWithModel(apiKey: String, requestURL: String, company: String, mod
         ]
     ]
     
-    // 处理模型名称，去除后缀
-    let testModel = restoreBaseModelName(from: modelName)
-    
-    let requestBody: [String: Any] = [
-        "model": testModel,
-        "messages": messages,
-        "stream": true
-    ]
-    
-    // 3. 构造 URLRequest
-    var request = URLRequest(url: url)
-    request.httpMethod = "POST"
-    if company == "ANTHROPIC" {
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.setValue(apiKey, forHTTPHeaderField: "x-api-key")
-        request.setValue("2023-06-01", forHTTPHeaderField: "anthropic-version")
-    } else {
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
-    }
-    request.httpBody = try? JSONSerialization.data(withJSONObject: requestBody, options: [])
-
     func parseRequestErrorMessage(from data: Data) -> String? {
         if let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
             if let error = json["error"] as? [String: Any] {
@@ -111,6 +90,8 @@ func testAIAPIWithModel(apiKey: String, requestURL: String, company: String, mod
     
     // 4. 发送请求
     do {
+        let probe = ChatCapabilityProbe(format: format.wireFormat(endpoint: url), company: company, endpoint: url, model: modelName, key: apiKey)
+        let request = try probe.request(for: .text, messages: messages)
         let (bytes, response) = try await URLSession.shared.bytes(for: request)
         // 5. 检查 HTTP 状态码
         guard let httpResponse = response as? HTTPURLResponse else {
@@ -126,11 +107,7 @@ func testAIAPIWithModel(apiKey: String, requestURL: String, company: String, mod
                : "Request failed (HTTP \(httpResponse.statusCode)): \(message ?? "")")
             return (false, description)
         }
-        var iterator = bytes.makeAsyncIterator()
-        if (try await iterator.next()) != nil {
-            print("测试通过")
-            return (true, nil)
-        }
+        if try await probe.confirmsResponse(.text, bytes: bytes) { return (true, nil) }
         return (false, isZh ? "未收到有效响应" : "No valid response received.")
     } catch {
         let message = error.localizedDescription

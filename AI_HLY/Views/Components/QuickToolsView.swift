@@ -8,7 +8,6 @@
 import SwiftUI
 import NaturalLanguage
 import SwiftData
-import MarkdownUI
 import Foundation
 
 //MARK: 翻译工具
@@ -16,7 +15,7 @@ struct TranslationView: View {
     @Environment(\.modelContext) private var modelContext
     @Environment(\.dismiss) var dismiss
     
-    @Query var allApiKeys: [APIKeys]
+    @Query(filter: APIKeys.activeProviders) var allApiKeys: [APIKeys]
     
     @Query(filter: #Predicate<AllModels> {
         !$0.isHidden && $0.supportsTextGen
@@ -168,7 +167,7 @@ struct TranslationView: View {
                     
                     // 输出框
                     ScrollView {
-                        Markdown(translatedText.isEmpty ? "" : translatedText)
+                        MarkdownLaTeXView(translatedText, isStreaming: isTranslating)
                             .textSelection(.enabled)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .fixedSize(horizontal: false, vertical: true)
@@ -354,6 +353,7 @@ struct TranslationView: View {
                     targetLanguage: targetLanguage,
                     translationMatters: translationMatters,
                     apiKey: apiInfo.key ?? "Unknown",
+                    apiType: apiInfo.apiType,
                     requestURL: apiInfo.requestURL ?? "Unknown"
                 )
                 
@@ -440,7 +440,7 @@ struct PolishView: View {
     @Environment(\.dismiss) var dismiss
     @Environment(\.modelContext) private var modelContext
     
-    @Query var allApiKeys: [APIKeys]
+    @Query(filter: APIKeys.activeProviders) var allApiKeys: [APIKeys]
     @Query(filter: #Predicate<AllModels> {
         !$0.isHidden && $0.supportsTextGen
     }, sort: [SortDescriptor(\.position)])
@@ -619,7 +619,7 @@ struct PolishView: View {
                     
                     // 输出框
                     ScrollView {
-                        Markdown(polishedText.isEmpty ? "" : polishedText)
+                        MarkdownLaTeXView(polishedText, isStreaming: isPolish)
                             .textSelection(.enabled)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .fixedSize(horizontal: false, vertical: true)
@@ -751,6 +751,7 @@ struct PolishView: View {
                     modelInfo: selectedModel,
                     prompts: selectedPrompts,
                     apiKey: apiInfo.key ?? "",
+                    apiType: apiInfo.apiType,
                     requestURL: apiInfo.requestURL ?? "Unknown"
                 )
                 
@@ -836,7 +837,7 @@ struct SummaryView: View {
     @Environment(\.dismiss) var dismiss
     @Environment(\.modelContext) private var modelContext
     
-    @Query var allApiKeys: [APIKeys]
+    @Query(filter: APIKeys.activeProviders) var allApiKeys: [APIKeys]
     
     @Query(filter: #Predicate<AllModels> {
         !$0.isHidden && $0.supportsTextGen
@@ -989,7 +990,7 @@ struct SummaryView: View {
                     
                     // 输出框
                     ScrollView {
-                        Markdown(summaryText.isEmpty ? "" : summaryText)
+                        MarkdownLaTeXView(summaryText, isStreaming: isGeneratingSummary)
                             .textSelection(.enabled)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .fixedSize(horizontal: false, vertical: true)
@@ -1160,6 +1161,7 @@ struct SummaryView: View {
                     input: combinedInput,
                     modelInfo: selectedModel,
                     apiKey: apiInfo.key ?? "",
+                    apiType: apiInfo.apiType,
                     requestURL: apiInfo.requestURL ?? "Unknown"
                 )
                 

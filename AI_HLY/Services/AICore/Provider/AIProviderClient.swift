@@ -4,16 +4,16 @@
 //
 //  AICore —— 「接口格式」抽象。对标 Cherry Studio v2 的 ai-sdk 各 provider 实现
 //  （@ai-sdk/openai、@ai-sdk/anthropic、@ai-sdk/google）：每种原生接口格式一个 client，
-//  各自负责「构造原生请求 + 执行 + 把原始流解析成统一的 AIChunk 序列」。
+//  各自负责「构造原生请求 + 执行 + 把原始流解析成统一的 ModelStreamEvent 序列」。
 //
 //  这样，provider 差异（endpoint / 认证头 / 消息结构 / 工具声明 / 推理参数 / 流式解析）
-//  被完全封装在 client 内部；上层 AICompletionEngine 只消费 AIChunk，编排工具与递归。
+//  被完全封装在 client 内部；上层 AICompletionEngine 只消费 ModelStreamEvent，编排工具与递归。
 //
 //  路由依据：APIKeys.apiType（.openAI / .openAIResponse / .anthropic / .gemini）。
 //
 
 import Foundation
-import UIKit
+import HLModels
 
 // MARK: - 中性工具定义
 
@@ -70,14 +70,8 @@ struct AIRequestSpec {
 
 // MARK: - Client 协议
 
-/// 单轮补全的统一接口：输入中性 spec，输出与 provider 无关的 AIChunk 流。
+/// 单轮补全的统一接口：输入中性 spec，输出与 provider 无关的 ModelStreamEvent 流。
 ///
 /// 注意：client 只负责「一轮」请求/响应。工具调用编排、递归续聊、planning/observation
 /// 重分类、StreamData 映射等都在引擎/插件层处理，client 保持格式纯粹。
-protocol AIProviderClient {
-    /// 该 client 对应的接口格式
-    var apiFormat: APIType { get }
-
-    /// 执行一轮流式补全，产出统一的 AIChunk 序列。
-    func streamCompletion(_ spec: AIRequestSpec) -> AsyncThrowingStream<AIChunk, Error>
-}
+protocol AIProviderClient: ModelProviderClient where Request == AIRequestSpec, Format == APIType {}

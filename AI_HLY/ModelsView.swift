@@ -11,7 +11,7 @@ import SwiftData
 struct ModelsView: View {
     // MARK: - 数据源与状态变量
     @Query var models: [AllModels] // 从数据库获取所有模型数据
-    @Query var apiKeys: [APIKeys] // 读取所有 API Keys
+    @Query(filter: APIKeys.activeProviders) var apiKeys: [APIKeys] // 读取所有 API Keys
     @State private var searchText: String = ""
     @ScaledMetric(relativeTo: .body) var size_30: CGFloat = 30
     @Environment(\.modelContext) private var context

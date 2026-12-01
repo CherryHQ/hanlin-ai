@@ -7,10 +7,19 @@
 
 import SwiftUI
 import SwiftData
+import HLFoundation
 
 struct MainTabView: View {
     
+    @Environment(\.modelContext) private var context
+    @State private var chatToOpen: ChatRecords?
+    @State private var failedHandoff: HandoffTarget?
+    @State private var handoffError: String?
     @Binding var deepLinkTarget: String?
+    @Binding var handoffRequest: HandoffTarget?
+    @Binding var shareTaskID: UUID?
+    @State private var outputToOpen: WorkspaceOutputEntity?
+    @State private var documentToOpen: UUID?
     @State private var selectedTab: Int = 0
     @State private var hideTabBar: Bool = false
     
@@ -18,7 +27,7 @@ struct MainTabView: View {
         // 使用系统原生的TabView
         TabView(selection: $selectedTab) {
             // 第一个Tab: ListView
-            ListView()
+            ListView(chatToOpen: $chatToOpen)
                 .tabItem {
                     Label("列表", systemImage: "list.bullet")
                 }
@@ -33,7 +42,7 @@ struct MainTabView: View {
                 .tag(1)
             
             // 第三个Tab: KnowledgeListView
-            KnowledgeListView()
+            KnowledgeListView(documentToOpen: $documentToOpen)
                 .tabItem {
                     Label("知识库", systemImage: "books.vertical")
                 }
@@ -59,11 +68,67 @@ struct MainTabView: View {
                 hideTabBar = isHidden
             }
         }
-        .onChange(of: deepLinkTarget) {
+        .sheet(item: $outputToOpen) { WorkspaceOutputView(output: $0) }
+        .onReceive(ArtifactNavigation.shared.$output.compactMap { $0 }) { output in
+            outputToOpen = output
+            ArtifactNavigation.shared.output = nil
+        }
+        .onReceive(ArtifactNavigation.shared.$document.compactMap { $0 }) { id in
+            documentToOpen = id
+            selectedTab = 2
+            ArtifactNavigation.shared.document = nil
+        }
+        .task(id: handoffRequest) {
+            guard let target = handoffRequest else { return }
+            failedHandoff = nil
+            handoffError = nil
+            do {
+                let destination = try await HandoffDestination.resolve(target, context: context)
+                try Task.checkCancellation()
+                switch destination {
+                case .chat(let chat):
+                    outputToOpen = nil
+                    selectedTab = 0
+                    chatToOpen = chat
+                case .document(let doc):
+                    outputToOpen = nil
+                    selectedTab = 2
+                    documentToOpen = doc.id
+                case .output(let output):
+                    outputToOpen = output
+                case nil:
+                    failedHandoff = target
+                    handoffError = target.kind == .output ? String(localized: "此设备的工作区中没有这份运行结果。") : String(localized: "此设备尚未找到这项内容。同步完成后可以重试。")
+                }
+            } catch {
+                guard !Task.isCancelled else { return }
+                failedHandoff = target
+                handoffError = error.localizedDescription
+            }
+            handoffRequest = nil
+        }
+        .alert("接力", isPresented: Binding(get: { handoffError != nil }, set: { if !$0 { handoffError = nil } })) {
+            Button("重试") { handoffRequest = failedHandoff }
+            Button("取消", role: .cancel) {}
+        } message: { Text(verbatim: handoffError ?? "") }
+        .onChange(of: deepLinkTarget, initial: true) {
             if deepLinkTarget == "vision" {
                 selectedTab = 1
                 deepLinkTarget = nil // 清除状态，避免重复跳转
             }
+        }
+        .task(id: shareTaskID) {
+            guard let id = shareTaskID else { return }
+            defer { shareTaskID = nil }
+            guard let task = try? PendingShareTaskStore.shared().consume(id) else { return }
+            let draft = task.composedDraft
+            let title = draft.isEmpty ? String(localized: "新对话") : String(draft.prefix(24))
+            let record = ChatRecords(name: title, type: "chat", description: String(draft.prefix(90)))
+            record.input = draft
+            context.insert(record)
+            try? context.save()
+            selectedTab = 0
+            chatToOpen = record
         }
         // background修饰符对于TabView不是必需的，但保留以防有特定需要
         .background(Color(.systemBackground))

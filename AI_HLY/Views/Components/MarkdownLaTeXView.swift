@@ -1,39 +1,134 @@
 import SwiftUI
 import Foundation
-import MarkdownUI
-import LaTeXSwiftUI
+import HLMath
+import HLTextModel
+import HLTextKit
+
+private extension EnvironmentValues {
+    @Entry var hanlinMarkdownReferences = MarkdownReferences()
+}
+
+private struct DocumentBlocks: View {
+    let blocks: [MarkdownLaTeXBlock]
+    let fontSize: CGFloat
+    let mayHaveReferences: Bool
+
+    var body: some View {
+        RenderedBlocks(blocks: blocks, fontSize: fontSize)
+            .environment(\.hanlinMarkdownReferences, mayHaveReferences ? MarkdownReferences(in: blocks) : MarkdownReferences())
+    }
+}
 
 struct MarkdownLaTeXView: View {
     let text: String
-    let fontSize: CGFloat
+    @ScaledMetric(relativeTo: .body) private var bodySize: CGFloat = 17
+    private let specifiedSize: CGFloat?
+    private var fontSize: CGFloat { specifiedSize ?? bodySize }
     let isStreaming: Bool
-    private let blocks: [MarkdownLaTeXBlock]
 
-    init(_ text: String, fontSize: CGFloat, isStreaming: Bool = false) {
+    init(_ text: String, fontSize: CGFloat? = nil, isStreaming: Bool = false) {
         self.text = text
-        self.fontSize = fontSize
+        self.specifiedSize = fontSize
         self.isStreaming = isStreaming
-        // 流式进行中跳过解析与富排版，避免逐 token 全量重解析；结束后再走完整排版（带缓存）。
-        self.blocks = isStreaming ? [] : MarkdownLaTeXCache.blocks(for: text)
     }
 
     var body: some View {
         if isStreaming {
-            Markdown(text)
-                .font(.system(size: fontSize))
+            StreamingBlocks(text: text, fontSize: fontSize)
         } else {
-            renderedBlocks
+            DocumentBlocks(blocks: MarkdownLaTeXCache.blocks(for: text), fontSize: fontSize, mayHaveReferences: text.contains("]:"))
         }
     }
+}
 
-    private var renderedBlocks: some View {
+private struct StreamingBlocks: View {
+    let text: String
+    let fontSize: CGFloat
+    @State private var document = StreamingMarkdownDocument()
+    @State private var previous = ""
+    @State private var blocks: [MarkdownLaTeXBlock] = []
+
+    var body: some View {
+        DocumentBlocks(blocks: blocks, fontSize: fontSize, mayHaveReferences: text.contains("]:"))
+            .onChange(of: text, initial: true) { _, current in
+                // Compare bytes so a combining mark appended across chunks is not lost.
+                if current.utf8.starts(with: previous.utf8) {
+                    let suffix = current.utf8.dropFirst(previous.utf8.count)
+                    document.append(String(decoding: suffix, as: UTF8.self))
+                } else {
+                    document = StreamingMarkdownDocument()
+                    document.append(current)
+                }
+                previous = current
+                blocks = document.blocks
+            }
+    }
+}
+
+private struct RenderedBlocks: View {
+    @Environment(\.hanlinMarkdownReferences) private var references
+    let blocks: [MarkdownLaTeXBlock]
+    let fontSize: CGFloat
+
+    var body: some View {
         let blockSpacing = max(6, fontSize * 0.45)
         return VStack(alignment: .leading, spacing: blockSpacing) {
-            ForEach(Array(blocks.enumerated()), id: \.offset) { _, block in
+            ForEach(Array(references.visible(blocks).enumerated()), id: \.offset) { _, block in
                 switch block {
+                case .htmlLiteral(let source):
+                    Text(verbatim: source).font(.system(size: fontSize)).textSelection(.enabled)
+                case .referenceDefinition:
+                    EmptyView()
+                case .list(let list):
+                    VStack(alignment: .leading, spacing: list.loose ? blockSpacing : 3) {
+                        ForEach(list.items.indices, id: \.self) { index in
+                            let item = list.items[index]
+                            HStack(alignment: .top, spacing: 7) {
+                                if let checked = item.checked {
+                                    Image(systemName: checked ? "checkmark.square" : "square")
+                                        .accessibilityLabel(checked ? Text("已完成") : Text("未完成"))
+                                } else {
+                                    if let start = list.start {
+                                        Text(verbatim: "\(start + list.items.count - 1)\(list.delimiter)")
+                                            .hidden()
+                                            .overlay(alignment: .trailing) {
+                                                Text(verbatim: "\(start + index)\(list.delimiter)")
+                                            }
+                                            .monospacedDigit()
+                                            .fixedSize()
+                                    } else {
+                                        Text(verbatim: "•")
+                                    }
+                                }
+                                RenderedBlocks(blocks: item.blocks, fontSize: fontSize)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                        }
+                    }
+                    .font(.system(size: fontSize))
+                case .quote(let children):
+                    RenderedBlocks(blocks: children, fontSize: fontSize)
+                        .frame(minHeight: fontSize, alignment: .leading)
+                        .padding(.leading, 12)
+                        .overlay(alignment: .leading) {
+                            RoundedRectangle(cornerRadius: 2)
+                                .fill(.secondary.opacity(0.45))
+                                .frame(width: 3)
+                                .accessibilityHidden(true)
+                        }
+                case .thematicBreak:
+                    Divider().accessibilityHidden(true)
+                case .heading(let heading):
+                    MarkdownHeadingView(heading: heading, fontSize: fontSize)
+                case .table(let table):
+                    TableBlockView(table: table, fontSize: fontSize)
+                case .chart(let chart):
+                    MarkdownChartView(chart: chart)
+                case .code(let code):
+                    CodeBlockView(code: code, fontSize: fontSize)
                 case .markdown(let markdownText):
-                    Markdown(markdownText)
-                        .font(.system(size: fontSize))
+                    ParagraphBlockView(source: markdownText, fontSize: fontSize, references: references).equatable()
                 case .paragraph(let content):
                     InlineParagraphView(content: content, fontSize: fontSize)
                 case .latexBlock(let latexText):
@@ -46,14 +141,104 @@ struct MarkdownLaTeXView: View {
     }
 }
 
+private struct ParagraphBlockView: View, Equatable {
+    let source: String
+    let fontSize: CGFloat
+    let references: MarkdownReferences
+
+    var body: some View {
+        if let paragraph = MarkdownParagraph(source, references: references) {
+            ParagraphTextView(paragraph: paragraph, fontSize: fontSize)
+        } else {
+            // Keep malformed or incomplete input readable while a response is still arriving.
+            Text(references.inlineText(source))
+                .font(.system(size: fontSize))
+                .textSelection(.enabled)
+        }
+    }
+}
+
+private struct MarkdownHeadingView: View {
+    @Environment(\.hanlinMarkdownReferences) private var references
+    let heading: MarkdownHeading
+    let fontSize: CGFloat
+
+    var body: some View {
+        let size = fontSize * [1.7, 1.45, 1.25, 1.1, 1, 1][heading.level - 1]
+        let source = heading.source.replacingOccurrences(of: "\n", with: " ")
+        let inline = InlineMathParser.parse(source)
+        Group {
+            if inline.inlineMath.isEmpty {
+                Text(references.inlineText(source))
+                    .font(.system(size: size, weight: .semibold))
+            } else {
+                InlineParagraphView(content: inline, fontSize: size)
+                    .fontWeight(.semibold)
+            }
+        }
+        .accessibilityAddTraits(.isHeader)
+    }
+}
+
+private struct TableBlockView: View {
+    @Environment(\.hanlinMarkdownReferences) private var references
+    let table: MarkdownTable
+    let fontSize: CGFloat
+
+    var body: some View {
+        ScrollView(.horizontal) {
+            Grid(horizontalSpacing: 0, verticalSpacing: 0) {
+                row(table.header, header: true)
+                ForEach(table.rows.indices, id: \.self) { index in
+                    Divider().gridCellUnsizedAxes(.horizontal)
+                    row(table.rows[index], header: false)
+                }
+            }
+            .overlay { RoundedRectangle(cornerRadius: 6).strokeBorder(.secondary.opacity(0.25)) }
+        }
+    }
+
+    private func row(_ values: [String], header: Bool) -> some View {
+        GridRow {
+            ForEach(table.header.indices, id: \.self) { column in
+                let source = column < values.count ? values[column] : ""
+                let content = InlineMathParser.parse(source)
+                Group {
+                    if content.inlineMath.isEmpty {
+                        Text(references.inlineText(source))
+                            .font(.system(size: fontSize, weight: header ? .semibold : .regular))
+                    } else {
+                        InlineParagraphView(content: content, fontSize: fontSize)
+                    }
+                }
+                .frame(maxWidth: 340, alignment: alignment(column))
+                .fixedSize(horizontal: true, vertical: false)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+                .gridColumnAlignment(alignment(column).horizontal)
+                .accessibilityAddTraits(header ? .isHeader : [])
+            }
+        }
+    }
+
+    private func alignment(_ column: Int) -> Alignment {
+        switch table.alignments[column] {
+        case .leading: .leading
+        case .center: .center
+        case .trailing: .trailing
+        }
+    }
+}
+
 private struct InlineParagraphView: View {
-    let content: InlineContent
+    @Environment(\.hanlinMarkdownReferences) private var references
+    let content: InlineMathContent
     let fontSize: CGFloat
 
     var body: some View {
         let inlineSpacing = max(2, fontSize * 0.08)
         let lineSpacing = max(4, fontSize * 0.28)
-        let items = InlineContentBuilder.buildItems(from: content)
+        let items = InlineContentBuilder.buildItems(from: content, references: references)
 
         InlineFlowLayout(spacing: inlineSpacing, lineSpacing: lineSpacing) {
             ForEach(Array(items.enumerated()), id: \.offset) { _, item in
@@ -63,10 +248,7 @@ private struct InlineParagraphView: View {
                         .font(.system(size: fontSize))
                         .foregroundColor(.primary)
                 case .math(let latex):
-                    LaTeX(latex)
-                        .font(.system(size: fontSize))
-                        // 异步后台渲染，避免 MathJax 在主线程同步阻塞（默认 .wait）；渲染前先显示原始源码。
-                        .renderingStyle(.original)
+                    HLMathView(latex, fontSize: fontSize, displayMode: false)
                 case .lineBreak:
                     Color.clear
                         .frame(width: 0, height: 0)
@@ -85,223 +267,11 @@ private struct LatexBlockView: View {
 
     var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
-            LaTeX(content)
-                .font(.system(size: fontSize))
-                // 异步后台渲染，避免 MathJax 在主线程同步阻塞（默认 .wait）；渲染前先显示原始源码。
-                .renderingStyle(.original)
+            HLMathView(content, fontSize: fontSize * 1.05, displayMode: true)
                 .padding(.vertical, fontSize * 0.2)
                 .padding(.horizontal, fontSize * 0.2)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-    }
-}
-
-private enum MarkdownLaTeXBlock {
-    case markdown(String)
-    case paragraph(InlineContent)
-    case latexBlock(String)
-    case spacer(Int)
-}
-
-private struct InlineContent {
-    let text: String
-    let inlineMath: [String]
-    let tokenPrefix: String
-    let tokenSuffix: String
-
-    func token(for index: Int) -> String {
-        "\(tokenPrefix)\(index)\(tokenSuffix)"
-    }
-}
-
-private struct MarkdownLaTeXParser {
-    static func parseBlocks(_ text: String) -> [MarkdownLaTeXBlock] {
-        let normalized = text
-            .replacingOccurrences(of: "\r\n", with: "\n")
-            .replacingOccurrences(of: "\r", with: "\n")
-        var blocks: [MarkdownLaTeXBlock] = []
-        var buffer = ""
-        var index = normalized.startIndex
-
-        while index < normalized.endIndex {
-            if isAtLineStart(normalized, index),
-               let fence = fenceDelimiter(in: normalized, at: index) {
-                appendParagraphs(from: buffer, to: &blocks)
-                buffer = ""
-                let (block, next) = consumeCodeFence(in: normalized, start: index, delimiter: fence)
-                blocks.append(.markdown(block))
-                index = next
-                continue
-            }
-
-            if let inlineDelim = inlineBacktickDelimiter(in: normalized, at: index),
-               let closeRange = findInlineClosing(in: normalized, start: index, delimiter: inlineDelim) {
-                buffer.append(contentsOf: normalized[index..<closeRange.upperBound])
-                index = closeRange.upperBound
-                continue
-            }
-
-            if let blockDelimiter = blockMathDelimiter(in: normalized, at: index) {
-                if let closeRange = findBlockClosing(in: normalized, from: index, delimiter: blockDelimiter) {
-                    appendParagraphs(from: buffer, to: &blocks)
-                    buffer = ""
-                    let start = normalized.index(index, offsetBy: blockDelimiter.start.count)
-                    let contentRange = start..<closeRange.lowerBound
-                    let content = String(normalized[contentRange]).trimmingCharacters(in: .whitespacesAndNewlines)
-                    blocks.append(.latexBlock(content))
-                    index = closeRange.upperBound
-                    continue
-                } else {
-                    buffer.append(contentsOf: blockDelimiter.start)
-                    index = normalized.index(index, offsetBy: blockDelimiter.start.count)
-                    continue
-                }
-            }
-
-            buffer.append(normalized[index])
-            index = normalized.index(after: index)
-        }
-
-        appendParagraphs(from: buffer, to: &blocks)
-        return blocks
-    }
-
-    private static func appendParagraphs(from buffer: String, to blocks: inout [MarkdownLaTeXBlock]) {
-        guard !buffer.isEmpty else { return }
-
-        let lines = buffer.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline)
-        var currentLines: [String] = []
-        var blankCount = 0
-        var hasContent = !blocks.isEmpty
-
-        func flushCurrent() {
-            let paragraph = currentLines.joined(separator: "\n")
-            let content = InlineMathParser.parse(paragraph)
-            if content.inlineMath.isEmpty {
-                blocks.append(.markdown(paragraph))
-            } else {
-                blocks.append(.paragraph(content))
-            }
-            currentLines.removeAll()
-            hasContent = true
-        }
-
-        for line in lines {
-            if line.trimmingCharacters(in: .whitespaces).isEmpty {
-                if !currentLines.isEmpty {
-                    flushCurrent()
-                }
-                if hasContent {
-                    blankCount += 1
-                }
-                continue
-            }
-
-            if blankCount > 0 {
-                blocks.append(.spacer(blankCount))
-                blankCount = 0
-            }
-
-            currentLines.append(String(line))
-        }
-
-        if !currentLines.isEmpty {
-            flushCurrent()
-        }
-    }
-
-    private static func isAtLineStart(_ text: String, _ index: String.Index) -> Bool {
-        if index == text.startIndex { return true }
-        let previous = text.index(before: index)
-        return text[previous] == "\n"
-    }
-
-    private static func fenceDelimiter(in text: String, at index: String.Index) -> String? {
-        let char = text[index]
-        guard char == "`" || char == "~" else { return nil }
-        var count = 0
-        var cursor = index
-        while cursor < text.endIndex && text[cursor] == char {
-            count += 1
-            cursor = text.index(after: cursor)
-        }
-        guard count >= 3 else { return nil }
-        return String(repeating: char, count: count)
-    }
-
-    private static func consumeCodeFence(
-        in text: String,
-        start: String.Index,
-        delimiter: String
-    ) -> (String, String.Index) {
-        var cursor = text.index(start, offsetBy: delimiter.count)
-        while cursor < text.endIndex {
-            if isAtLineStart(text, cursor), text[cursor...].hasPrefix(delimiter) {
-                let lineEnd = text[cursor...].firstIndex(of: "\n") ?? text.endIndex
-                let blockEnd = lineEnd == text.endIndex ? lineEnd : text.index(after: lineEnd)
-                return (String(text[start..<blockEnd]), blockEnd)
-            }
-            cursor = text.index(after: cursor)
-        }
-        return (String(text[start..<text.endIndex]), text.endIndex)
-    }
-
-    private static func inlineBacktickDelimiter(in text: String, at index: String.Index) -> String? {
-        guard text[index] == "`" else { return nil }
-        var count = 0
-        var cursor = index
-        while cursor < text.endIndex && text[cursor] == "`" {
-            count += 1
-            cursor = text.index(after: cursor)
-        }
-        return String(repeating: "`", count: count)
-    }
-
-    private static func findInlineClosing(
-        in text: String,
-        start: String.Index,
-        delimiter: String
-    ) -> Range<String.Index>? {
-        let searchStart = text.index(start, offsetBy: delimiter.count)
-        guard searchStart < text.endIndex else { return nil }
-        return text.range(of: delimiter, range: searchStart..<text.endIndex)
-    }
-
-    private struct BlockDelimiter {
-        let start: String
-        let end: String
-    }
-
-    private static func blockMathDelimiter(in text: String, at index: String.Index) -> BlockDelimiter? {
-        if text[index] == "$" {
-            let next = text.index(after: index)
-            if next < text.endIndex, text[next] == "$", !isEscaped(text, at: index) {
-                return BlockDelimiter(start: "$$", end: "$$")
-            }
-        }
-        if text[index] == "\\", !isEscaped(text, at: index) {
-            let next = text.index(after: index)
-            if next < text.endIndex, text[next] == "[" {
-                return BlockDelimiter(start: "\\[", end: "\\]")
-            }
-        }
-        return nil
-    }
-
-    private static func findBlockClosing(
-        in text: String,
-        from index: String.Index,
-        delimiter: BlockDelimiter
-    ) -> Range<String.Index>? {
-        var cursor = text.index(index, offsetBy: delimiter.start.count)
-        while cursor < text.endIndex {
-            if text[cursor...].hasPrefix(delimiter.end), !isEscaped(text, at: cursor) {
-                let end = text.index(cursor, offsetBy: delimiter.end.count)
-                return cursor..<end
-            }
-            cursor = text.index(after: cursor)
-        }
-        return nil
     }
 }
 
@@ -334,132 +304,6 @@ private enum MarkdownLaTeXCache {
     }
 }
 
-private struct InlineMathParser {
-    static func parse(_ text: String) -> InlineContent {
-        let tokenPrefix = "@@LATEX_INLINE_TOKEN_\(text.hashValue)_"
-        let tokenSuffix = "@@"
-        var output = ""
-        var inlineMath: [String] = []
-        var index = text.startIndex
-
-        while index < text.endIndex {
-            if let inlineDelim = inlineBacktickDelimiter(in: text, at: index),
-               let closeRange = findInlineClosing(in: text, start: index, delimiter: inlineDelim) {
-                output.append(contentsOf: text[index..<closeRange.upperBound])
-                index = closeRange.upperBound
-                continue
-            }
-
-            if text[index] == "\\", !isEscaped(text, at: index) {
-                let next = text.index(after: index)
-                if next < text.endIndex, text[next] == "(" {
-                    if let closeIndex = findInlineEnd(in: text, from: text.index(after: next), delimiter: "\\)") {
-                        let contentRange = text.index(index, offsetBy: 2)..<closeIndex
-                        let content = String(text[contentRange])
-                        if !content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                            output.append(contentsOf: "\(tokenPrefix)\(inlineMath.count)\(tokenSuffix)")
-                            inlineMath.append(content)
-                            index = text.index(closeIndex, offsetBy: 2)
-                            continue
-                        }
-                    }
-                }
-            }
-
-            if text[index] == "$", !isEscaped(text, at: index) {
-                let next = text.index(after: index)
-                if next < text.endIndex, text[next] == "$" {
-                    output.append("$$")
-                    index = text.index(after: next)
-                    continue
-                }
-                if next < text.endIndex, text[next].isWhitespaceOrNewline {
-                    output.append("$")
-                    index = next
-                    continue
-                }
-                if let closeIndex = findInlineDollarEnd(in: text, from: next) {
-                    let contentRange = next..<closeIndex
-                    let content = String(text[contentRange])
-                    if !content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                        output.append(contentsOf: "\(tokenPrefix)\(inlineMath.count)\(tokenSuffix)")
-                        inlineMath.append(content)
-                        index = text.index(after: closeIndex)
-                        continue
-                    }
-                }
-            }
-
-            output.append(text[index])
-            index = text.index(after: index)
-        }
-
-        return InlineContent(
-            text: output,
-            inlineMath: inlineMath,
-            tokenPrefix: tokenPrefix,
-            tokenSuffix: tokenSuffix
-        )
-    }
-
-    private static func inlineBacktickDelimiter(in text: String, at index: String.Index) -> String? {
-        guard text[index] == "`" else { return nil }
-        var count = 0
-        var cursor = index
-        while cursor < text.endIndex && text[cursor] == "`" {
-            count += 1
-            cursor = text.index(after: cursor)
-        }
-        return String(repeating: "`", count: count)
-    }
-
-    private static func findInlineClosing(
-        in text: String,
-        start: String.Index,
-        delimiter: String
-    ) -> Range<String.Index>? {
-        let searchStart = text.index(start, offsetBy: delimiter.count)
-        guard searchStart < text.endIndex else { return nil }
-        return text.range(of: delimiter, range: searchStart..<text.endIndex)
-    }
-
-    private static func findInlineEnd(
-        in text: String,
-        from index: String.Index,
-        delimiter: String
-    ) -> String.Index? {
-        var cursor = index
-        while cursor < text.endIndex {
-            if text[cursor...].hasPrefix(delimiter), !isEscaped(text, at: cursor) {
-                return cursor
-            }
-            cursor = text.index(after: cursor)
-        }
-        return nil
-    }
-
-    private static func findInlineDollarEnd(in text: String, from index: String.Index) -> String.Index? {
-        var cursor = index
-        while cursor < text.endIndex {
-            if text[cursor] == "$", !isEscaped(text, at: cursor) {
-                let next = text.index(after: cursor)
-                if next < text.endIndex, text[next] == "$" {
-                    cursor = next
-                    continue
-                }
-                let prev = text.index(before: cursor)
-                if text[prev].isWhitespaceOrNewline {
-                    cursor = next
-                    continue
-                }
-                return cursor
-            }
-            cursor = text.index(after: cursor)
-        }
-        return nil
-    }
-}
-
 private enum InlineItem {
     case text(AttributedString)
     case math(String)
@@ -467,8 +311,8 @@ private enum InlineItem {
 }
 
 private struct InlineContentBuilder {
-    static func buildItems(from content: InlineContent) -> [InlineItem] {
-        let attributed = parseMarkdown(content.text)
+    static func buildItems(from content: InlineMathContent, references: MarkdownReferences) -> [InlineItem] {
+        let attributed = references.inlineText(content.text)
         guard !content.inlineMath.isEmpty else {
             return splitByNewlines(attributed)
         }
@@ -500,18 +344,6 @@ private struct InlineContentBuilder {
         )
 
         return items
-    }
-
-    private static func parseMarkdown(_ text: String) -> AttributedString {
-        if let parsed = try? AttributedString(
-            markdown: text,
-            options: AttributedString.MarkdownParsingOptions(
-                interpretedSyntax: .inlineOnlyPreservingWhitespace
-            )
-        ) {
-            return parsed
-        }
-        return AttributedString(text)
     }
 
     private static func appendSlice(
@@ -765,26 +597,4 @@ private struct InlineFlowMetrics {
 
 private struct InlineBreakKey: LayoutValueKey {
     static let defaultValue = false
-}
-
-private func isEscaped(_ text: String, at index: String.Index) -> Bool {
-    guard index > text.startIndex else { return false }
-    var cursor = text.index(before: index)
-    var count = 0
-    while true {
-        if text[cursor] == "\\" {
-            count += 1
-            if cursor == text.startIndex { break }
-            cursor = text.index(before: cursor)
-        } else {
-            break
-        }
-    }
-    return count % 2 == 1
-}
-
-private extension Character {
-    var isWhitespaceOrNewline: Bool {
-        isWhitespace || isNewline
-    }
 }

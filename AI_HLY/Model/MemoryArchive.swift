@@ -12,6 +12,10 @@ import SwiftData
 class MemoryArchive {
     var id: UUID = UUID()
     var content: String? = nil
+    var category: String?
+    var sourceSessionID: UUID?
+    var confidence: Double?
+    var lastUsedAt: Date?
     var timestamp: Date = Date()
 
     public init(

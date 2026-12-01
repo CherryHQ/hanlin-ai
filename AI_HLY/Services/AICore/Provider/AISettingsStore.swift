@@ -11,8 +11,9 @@
 
 import Foundation
 import SwiftData
+import HLModels
 
-struct AISettingsStore {
+struct SwiftDataModelSettings: ModelSettings {
 
     let context: ModelContext
 
@@ -23,9 +24,12 @@ struct AISettingsStore {
     // MARK: - 凭据
     /// 查询模型密钥
     func apiKey(for company: String) -> String? {
+        configuration(for: company)?.key
+    }
+
+    func configuration(for company: String) -> APIKeys? {
         let predicate = #Predicate<APIKeys> { $0.company == company }
-        let fetchDescriptor = FetchDescriptor<APIKeys>(predicate: predicate)
-        return (try? context.fetch(fetchDescriptor).first)?.key
+        return try? context.fetch(FetchDescriptor<APIKeys>(predicate: predicate)).first
     }
 
     /// 查询模型请求地址

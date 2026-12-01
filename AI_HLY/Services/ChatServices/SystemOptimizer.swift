@@ -6,6 +6,8 @@
 //
 
 import Foundation
+import HLLocal
+import HLModels
 import PhotosUI
 import SwiftData
 
@@ -16,17 +18,33 @@ class SystemOptimizer {
         self.context = context
     }
     
-    /// 封装从数据库查询 API 配置和模型信息
-    /// - Parameter isVisual: 是否为视觉（多模态）模型
-    /// - Returns: (模型名称, 模型所属厂商, API Key, 请求 URL, 支持可控思考)
-    private func fetchAPIConfig(isVisual: Bool) throws -> (modelName: String, company: String, apiKey: String, url: URL, supportReasoningChange: Bool) {
+    private struct Configuration {
+        let modelName: String
+        let company: String
+        let apiKey: String
+        let url: URL
+        let format: ModelWireFormat
+        let supportReasoningChange: Bool
+
+        var profile: ProviderProfile { ProviderProfile(company: company, model: modelName, format: format) }
+
+        func complete(_ messages: [[String: Any]], temperature: Double) async throws -> String {
+            try await ModelTextStream.complete(format: format, endpoint: url, key: apiKey, company: company,
+                model: modelName, messages: messages, temperature: temperature, disableReasoning: supportReasoningChange)
+        }
+    }
+
+    private func fetchAPIConfig(isVisual: Bool) throws -> Configuration {
         print("[SystemOptimizer] 开始获取API配置，isVisual: \(isVisual)")
         let userFetchDescriptor = FetchDescriptor<UserInfo>()
         let user = try context.fetch(userFetchDescriptor).first
         
-        let defaultModel = isVisual ? "glm-4v-flash_hanlin" : "glm-4.5-flash_hanlin"
-        let optimizationModelName: String = isVisual ? (user?.optimizationVisualModel ?? defaultModel)
-        : (user?.optimizationTextModel ?? defaultModel)
+        guard let optimizationModelName = isVisual ? user?.optimizationVisualModel : user?.optimizationTextModel,
+              !optimizationModelName.isEmpty else {
+            throw NSError(domain: "ModelNotConfigured", code: 1, userInfo: [
+                NSLocalizedDescriptionKey: String(localized: "请先在设置中选择优化模型。")
+            ])
+        }
         print("[SystemOptimizer] 使用模型：\(optimizationModelName)")
 
         // 查询模型信息，获取厂商
@@ -57,45 +75,16 @@ class SystemOptimizer {
 
         guard let requestURLString = apiKeyObj.requestURL,
               let url = URL(string: requestURLString) else {
-            print("[SystemOptimizer] 错误：厂商 \(modelCompany) 的请求URL无效: \(apiKeyObj.requestURL ?? "nil")")
+            print("[SystemOptimizer] 错误：厂商 \(modelCompany) 的请求URL无效")
             throw NSError(domain: "APIConfigError", code: -1,
                           userInfo: [NSLocalizedDescriptionKey: "厂商 \(modelCompany) 的请求URL无效"])
         }
 
-        print("[SystemOptimizer] API配置获取成功 - URL: \(requestURLString)")
-        return (optimizationModelName, modelCompany, apiKey, url, modelEntry.supportReasoningChange)
+        return Configuration(modelName: restoreBaseModelName(from: optimizationModelName), company: modelCompany,
+                             apiKey: apiKey, url: url, format: apiKeyObj.apiType.wireFormat(endpoint: url),
+                             supportReasoningChange: modelEntry.supportReasoningChange)
     }
 
-    private func applyThinkingParametersIfNeeded(
-        supportReasoningChange: Bool,
-        company: String,
-        requestBody: inout [String: Any],
-        messages: inout [[String: Any]]
-    ) {
-        guard supportReasoningChange else { return }
-        let normalizedCompany = company.uppercased()
-
-        switch normalizedCompany {
-        case "QWEN", "MODELSCOPE", "SILICONCLOUD", "WENXIN":
-            requestBody["enable_thinking"] = false
-        case "ANTHROPIC":
-            requestBody["think"] = ["type": "disabled"]
-        case "ZHIPUAI", "HANLIN", "DOUBAO", "OPENROUTER":
-            requestBody["thinking"] = ["type": "disabled"]
-        default:
-            if var lastMessage = messages.last,
-               lastMessage["role"] as? String == "user",
-               var content = lastMessage["content"] as? String,
-               !content.contains("/think"),
-               !content.contains("/no_think") {
-                content += " /no_think"
-                lastMessage["content"] = content
-                messages[messages.count - 1] = lastMessage
-            }
-            requestBody["messages"] = messages
-        }
-    }
-    
     /// 根据图片数组构造多模态请求中的图片消息（适配不同厂商）
     /// - Parameters:
     ///   - images: 图片数组
@@ -106,8 +95,7 @@ class SystemOptimizer {
     /// - Returns: 图片消息数组
     private func buildImageMessages(from images: [UIImage],
                                     role: String,
-                                    company: String,
-                                    modelName: String,
+                                    config: Configuration,
                                     languageIsChinese: Bool) throws -> [[String: Any]] {
         var formattedMessages: [[String: Any]] = []
         var photoCount = 1
@@ -118,21 +106,12 @@ class SystemOptimizer {
             }
             // 如果模型为 "glm-4v-flash" 且超过第一张图片，则直接跳出循环（只解析第一张图片）
             if photoCount > 1 {
-                let baseName = restoreBaseModelName(from: modelName)
-                if baseName == "glm-4v-flash" {
+                if config.modelName == "glm-4v-flash" {
                     break
                 }
             }
             let base64String = imageData.base64EncodedString()
-            var imageUrlValue: [String: Any] = [:]
-            if company == "ZHIPUAI" || company == "HANLIN" {
-                imageUrlValue["url"] = base64String
-            } else if company == "XAI" {
-                imageUrlValue["url"] = "data:image/jpeg;base64,\(base64String)"
-                imageUrlValue["detail"] = "high"
-            } else {
-                imageUrlValue["url"] = "data:image/jpeg;base64,\(base64String)"
-            }
+            let imageUrlValue = config.profile.imageURLValue(base64String: base64String)
             let textMessage = languageIsChinese ? "这是图片\(photoCount)" : "This is image \(photoCount)"
             formattedMessages.append([
                 "role": role,
@@ -155,7 +134,6 @@ class SystemOptimizer {
     // MARK: 优化提示词
     func optimizePrompt(inputPrompt: String) async throws -> String {
         let apiConfig = try fetchAPIConfig(isVisual: false)
-        let optimizationModelName = restoreBaseModelName(from: apiConfig.modelName)
         
         let currentLanguage = Locale.preferredLanguages.first ?? "zh-Hans"
         let languageKey = currentLanguage.hasPrefix("zh") ? "zh-Hans" : "en"
@@ -203,73 +181,19 @@ class SystemOptimizer {
                 """
         ]
         let systemMessage = systemMessages[languageKey] ?? systemMessages["zh-Hans"]!
-        var messages: [[String: Any]] = [
+        let messages: [[String: Any]] = [
             [
                 "role": "user",
                 "content": "\(systemMessage)\n\n\(inputPrompt)"
             ]
         ]
         
-        var requestBody: [String: Any] = [
-            "model": optimizationModelName,
-            "messages": messages,
-            "temperature": 0.5,
-            "stream": false
-        ]
-
-        applyThinkingParametersIfNeeded(
-            supportReasoningChange: apiConfig.supportReasoningChange,
-            company: apiConfig.company,
-            requestBody: &requestBody,
-            messages: &messages
-        )
-        
-        var request = URLRequest(url: apiConfig.url)
-        request.httpMethod = "POST"
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.setValue("Bearer \(apiConfig.apiKey)", forHTTPHeaderField: "Authorization")
-        request.httpBody = try JSONSerialization.data(withJSONObject: requestBody, options: [])
-        
-        let (data, response) = try await URLSession.shared.data(for: request)
-        
-        guard let httpResponse = response as? HTTPURLResponse else {
-            throw NSError(domain: "NetworkError", code: -1,
-                          userInfo: [NSLocalizedDescriptionKey: "无法获取HTTP响应"])
-        }
-
-        guard 200...299 ~= httpResponse.statusCode else {
-            // 尝试获取详细错误信息
-            var errorDetail = ""
-            if let errorData = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
-                if let error = errorData["error"] as? [String: Any],
-                   let message = error["message"] as? String {
-                    errorDetail = message
-                } else if let message = errorData["message"] as? String {
-                    errorDetail = message
-                } else if let errorString = String(data: data, encoding: .utf8) {
-                    errorDetail = errorString
-                }
-            }
-            throw NSError(domain: "NetworkError", code: httpResponse.statusCode,
-                          userInfo: [NSLocalizedDescriptionKey: "请求错误 (状态码: \(httpResponse.statusCode)): \(errorDetail)"])
-        }
-        
-        guard let jsonObject = try JSONSerialization.jsonObject(with: data, options: [])
-                as? [String: Any],
-              let choices = jsonObject["choices"] as? [[String: Any]],
-              let optimizedPrompt = choices.first?["message"] as? [String: Any],
-              let optimizedContent = optimizedPrompt["content"] as? String else {
-            throw NSError(domain: "ParsingError", code: -1,
-                          userInfo: [NSLocalizedDescriptionKey: "解析 API 响应失败"])
-        }
-        
-        return optimizedContent
+        return try await apiConfig.complete(messages, temperature: 0.5)
     }
     
     // MARK: 优化文章内容
     func optimizeContent(inputContent: String) async throws -> String {
         let apiConfig = try fetchAPIConfig(isVisual: false)
-        let optimizationModelName = restoreBaseModelName(from: apiConfig.modelName)
         
         let currentLanguage = Locale.preferredLanguages.first ?? "zh-Hans"
         let languageKey = currentLanguage.hasPrefix("zh") ? "zh-Hans" : "en"
@@ -316,67 +240,14 @@ class SystemOptimizer {
                 """
         ]
         let systemMessage = systemMessages[languageKey] ?? systemMessages["zh-Hans"]!
-        var messages: [[String: Any]] = [
+        let messages: [[String: Any]] = [
             [
                 "role": "user",
                 "content": "\(systemMessage)\n\n\(inputContent)"
             ]
         ]
         
-        var requestBody: [String: Any] = [
-            "model": optimizationModelName,
-            "messages": messages,
-            "temperature": 0.6,
-            "stream": false
-        ]
-
-        applyThinkingParametersIfNeeded(
-            supportReasoningChange: apiConfig.supportReasoningChange,
-            company: apiConfig.company,
-            requestBody: &requestBody,
-            messages: &messages
-        )
-        
-        var request = URLRequest(url: apiConfig.url)
-        request.httpMethod = "POST"
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.setValue("Bearer \(apiConfig.apiKey)", forHTTPHeaderField: "Authorization")
-        request.httpBody = try JSONSerialization.data(withJSONObject: requestBody, options: [])
-        
-        let (data, response) = try await URLSession.shared.data(for: request)
-        
-        guard let httpResponse = response as? HTTPURLResponse else {
-            throw NSError(domain: "NetworkError", code: -1,
-                          userInfo: [NSLocalizedDescriptionKey: "无法获取HTTP响应"])
-        }
-
-        guard 200...299 ~= httpResponse.statusCode else {
-            // 尝试获取详细错误信息
-            var errorDetail = ""
-            if let errorData = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
-                if let error = errorData["error"] as? [String: Any],
-                   let message = error["message"] as? String {
-                    errorDetail = message
-                } else if let message = errorData["message"] as? String {
-                    errorDetail = message
-                } else if let errorString = String(data: data, encoding: .utf8) {
-                    errorDetail = errorString
-                }
-            }
-            throw NSError(domain: "NetworkError", code: httpResponse.statusCode,
-                          userInfo: [NSLocalizedDescriptionKey: "请求错误 (状态码: \(httpResponse.statusCode)): \(errorDetail)"])
-        }
-        
-        guard let jsonObject = try JSONSerialization.jsonObject(with: data, options: [])
-                as? [String: Any],
-              let choices = jsonObject["choices"] as? [[String: Any]],
-              let optimizedPrompt = choices.first?["message"] as? [String: Any],
-              let optimizedContent = optimizedPrompt["content"] as? String else {
-            throw NSError(domain: "ParsingError", code: -1,
-                          userInfo: [NSLocalizedDescriptionKey: "解析 API 响应失败"])
-        }
-        
-        return optimizedContent
+        return try await apiConfig.complete(messages, temperature: 0.6)
     }
     
     // MARK: 优化联网搜索提问
@@ -384,7 +255,6 @@ class SystemOptimizer {
         // 根据是否存在图片决定使用视觉模型
         let isVisual = (inputImages != nil && !(inputImages!.isEmpty))
         let apiConfig = try fetchAPIConfig(isVisual: isVisual)
-        let optimizationModelName = restoreBaseModelName(from: apiConfig.modelName)
         
         let currentLanguage = Locale.preferredLanguages.first ?? "zh-Hans"
         let languageKey = currentLanguage.hasPrefix("zh") ? "zh-Hans" : "en"
@@ -459,8 +329,7 @@ class SystemOptimizer {
             // 构造图片消息（支持多张图片，适配不同厂商）
             let imageMessages = try buildImageMessages(from: images,
                                                        role: "user",
-                                                       company: apiConfig.company,
-                                                       modelName: apiConfig.modelName,
+                                                       config: apiConfig,
                                                        languageIsChinese: isChinese)
             messages.append(contentsOf: imageMessages)
             // 添加单独的文本提示消息
@@ -477,60 +346,7 @@ class SystemOptimizer {
             messages.append(textMessage)
         }
         
-        var requestBody: [String: Any] = [
-            "model": optimizationModelName,
-            "messages": messages,
-            "temperature": 0.6,
-            "stream": false
-        ]
-
-        applyThinkingParametersIfNeeded(
-            supportReasoningChange: apiConfig.supportReasoningChange,
-            company: apiConfig.company,
-            requestBody: &requestBody,
-            messages: &messages
-        )
-        
-        var request = URLRequest(url: apiConfig.url)
-        request.httpMethod = "POST"
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.setValue("Bearer \(apiConfig.apiKey)", forHTTPHeaderField: "Authorization")
-        request.httpBody = try JSONSerialization.data(withJSONObject: requestBody, options: [])
-        
-        let (data, response) = try await URLSession.shared.data(for: request)
-        
-        guard let httpResponse = response as? HTTPURLResponse else {
-            throw NSError(domain: "NetworkError", code: -1,
-                          userInfo: [NSLocalizedDescriptionKey: "无法获取HTTP响应"])
-        }
-
-        guard 200...299 ~= httpResponse.statusCode else {
-            // 尝试获取详细错误信息
-            var errorDetail = ""
-            if let errorData = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
-                if let error = errorData["error"] as? [String: Any],
-                   let message = error["message"] as? String {
-                    errorDetail = message
-                } else if let message = errorData["message"] as? String {
-                    errorDetail = message
-                } else if let errorString = String(data: data, encoding: .utf8) {
-                    errorDetail = errorString
-                }
-            }
-            throw NSError(domain: "NetworkError", code: httpResponse.statusCode,
-                          userInfo: [NSLocalizedDescriptionKey: "请求错误 (状态码: \(httpResponse.statusCode)): \(errorDetail)"])
-        }
-        
-        guard let jsonObject = try JSONSerialization.jsonObject(with: data, options: [])
-                as? [String: Any],
-              let choices = jsonObject["choices"] as? [[String: Any]],
-              let optimizedPrompt = choices.first?["message"] as? [String: Any],
-              let optimizedContent = optimizedPrompt["content"] as? String else {
-            throw NSError(domain: "ParsingError", code: -1,
-                          userInfo: [NSLocalizedDescriptionKey: "解析 API 响应失败"])
-        }
-        
-        return optimizedContent
+        return try await apiConfig.complete(messages, temperature: 0.6)
     }
     
     // MARK: 优化知识背包提问
@@ -538,7 +354,6 @@ class SystemOptimizer {
         // 根据是否存在图片决定使用视觉模型
         let isVisual = (inputImages != nil && !(inputImages!.isEmpty))
         let apiConfig = try fetchAPIConfig(isVisual: isVisual)
-        let optimizationModelName = restoreBaseModelName(from: apiConfig.modelName)
         
         let currentLanguage = Locale.preferredLanguages.first ?? "zh-Hans"
         let languageKey = currentLanguage.hasPrefix("zh") ? "zh-Hans" : "en"
@@ -611,8 +426,7 @@ class SystemOptimizer {
             // 构造图片消息（支持多张图片，适配不同厂商）
             let imageMessages = try buildImageMessages(from: images,
                                                        role: "user",
-                                                       company: apiConfig.company,
-                                                       modelName: apiConfig.modelName,
+                                                       config: apiConfig,
                                                        languageIsChinese: isChinese)
             messages.append(contentsOf: imageMessages)
             // 添加单独的文本提示消息
@@ -629,60 +443,7 @@ class SystemOptimizer {
             messages.append(textMessage)
         }
         
-        var requestBody: [String: Any] = [
-            "model": optimizationModelName,
-            "messages": messages,
-            "temperature": 0.5,
-            "stream": false
-        ]
-
-        applyThinkingParametersIfNeeded(
-            supportReasoningChange: apiConfig.supportReasoningChange,
-            company: apiConfig.company,
-            requestBody: &requestBody,
-            messages: &messages
-        )
-        
-        var request = URLRequest(url: apiConfig.url)
-        request.httpMethod = "POST"
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.setValue("Bearer \(apiConfig.apiKey)", forHTTPHeaderField: "Authorization")
-        request.httpBody = try JSONSerialization.data(withJSONObject: requestBody, options: [])
-        
-        let (data, response) = try await URLSession.shared.data(for: request)
-        
-        guard let httpResponse = response as? HTTPURLResponse else {
-            throw NSError(domain: "NetworkError", code: -1,
-                          userInfo: [NSLocalizedDescriptionKey: "无法获取HTTP响应"])
-        }
-
-        guard 200...299 ~= httpResponse.statusCode else {
-            // 尝试获取详细错误信息
-            var errorDetail = ""
-            if let errorData = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
-                if let error = errorData["error"] as? [String: Any],
-                   let message = error["message"] as? String {
-                    errorDetail = message
-                } else if let message = errorData["message"] as? String {
-                    errorDetail = message
-                } else if let errorString = String(data: data, encoding: .utf8) {
-                    errorDetail = errorString
-                }
-            }
-            throw NSError(domain: "NetworkError", code: httpResponse.statusCode,
-                          userInfo: [NSLocalizedDescriptionKey: "请求错误 (状态码: \(httpResponse.statusCode)): \(errorDetail)"])
-        }
-        
-        guard let jsonObject = try JSONSerialization.jsonObject(with: data, options: [])
-                as? [String: Any],
-              let choices = jsonObject["choices"] as? [[String: Any]],
-              let optimizedPrompt = choices.first?["message"] as? [String: Any],
-              let optimizedContent = optimizedPrompt["content"] as? String else {
-            throw NSError(domain: "ParsingError", code: -1,
-                          userInfo: [NSLocalizedDescriptionKey: "解析 API 响应失败"])
-        }
-        
-        return optimizedContent
+        return try await apiConfig.complete(messages, temperature: 0.5)
     }
     
     // MARK: 优化图片生成提示词
@@ -690,7 +451,6 @@ class SystemOptimizer {
         // 根据是否存在图片决定使用视觉模型
         let isVisual = (inputImages != nil && !(inputImages!.isEmpty))
         let apiConfig = try fetchAPIConfig(isVisual: isVisual)
-        let optimizationModelName = restoreBaseModelName(from: apiConfig.modelName)
         
         let currentLanguage = Locale.preferredLanguages.first ?? "zh-Hans"
         let languageKey = currentLanguage.hasPrefix("zh") ? "zh-Hans" : "en"
@@ -734,8 +494,7 @@ class SystemOptimizer {
             // 构造图片消息（支持多张图片，适配不同厂商）
             let imageMessages = try buildImageMessages(from: images,
                                                        role: "user",
-                                                       company: apiConfig.company,
-                                                       modelName: apiConfig.modelName,
+                                                       config: apiConfig,
                                                        languageIsChinese: isChinese)
             messages.append(contentsOf: imageMessages)
             // 添加单独的文本提示消息
@@ -752,66 +511,12 @@ class SystemOptimizer {
             messages.append(textMessage)
         }
         
-        var requestBody: [String: Any] = [
-            "model": optimizationModelName,
-            "messages": messages,
-            "temperature": 1.0,
-            "stream": false
-        ]
-
-        applyThinkingParametersIfNeeded(
-            supportReasoningChange: apiConfig.supportReasoningChange,
-            company: apiConfig.company,
-            requestBody: &requestBody,
-            messages: &messages
-        )
-        
-        var request = URLRequest(url: apiConfig.url)
-        request.httpMethod = "POST"
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.setValue("Bearer \(apiConfig.apiKey)", forHTTPHeaderField: "Authorization")
-        request.httpBody = try JSONSerialization.data(withJSONObject: requestBody, options: [])
-        
-        let (data, response) = try await URLSession.shared.data(for: request)
-        
-        guard let httpResponse = response as? HTTPURLResponse else {
-            throw NSError(domain: "NetworkError", code: -1,
-                          userInfo: [NSLocalizedDescriptionKey: "无法获取HTTP响应"])
-        }
-
-        guard 200...299 ~= httpResponse.statusCode else {
-            // 尝试获取详细错误信息
-            var errorDetail = ""
-            if let errorData = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
-                if let error = errorData["error"] as? [String: Any],
-                   let message = error["message"] as? String {
-                    errorDetail = message
-                } else if let message = errorData["message"] as? String {
-                    errorDetail = message
-                } else if let errorString = String(data: data, encoding: .utf8) {
-                    errorDetail = errorString
-                }
-            }
-            throw NSError(domain: "NetworkError", code: httpResponse.statusCode,
-                          userInfo: [NSLocalizedDescriptionKey: "请求错误 (状态码: \(httpResponse.statusCode)): \(errorDetail)"])
-        }
-        
-        guard let jsonObject = try JSONSerialization.jsonObject(with: data, options: [])
-                as? [String: Any],
-              let choices = jsonObject["choices"] as? [[String: Any]],
-              let optimizedPrompt = choices.first?["message"] as? [String: Any],
-              let optimizedContent = optimizedPrompt["content"] as? String else {
-            throw NSError(domain: "ParsingError", code: -1,
-                          userInfo: [NSLocalizedDescriptionKey: "解析 API 响应失败"])
-        }
-        
-        return optimizedContent
+        return try await apiConfig.complete(messages, temperature: 1.0)
     }
     
     // MARK: 支持文本模型的图片解析
     func supportPhoto(inputImage: UIImage) async throws -> String {
         let apiConfig = try fetchAPIConfig(isVisual: true)
-        let optimizationModelName = restoreBaseModelName(from: apiConfig.modelName)
         
         let currentLanguage = Locale.preferredLanguages.first ?? "zh-Hans"
         let languageKey = currentLanguage.hasPrefix("zh") ? "zh-Hans" : "en"
@@ -896,17 +601,9 @@ class SystemOptimizer {
                           userInfo: [NSLocalizedDescriptionKey: languageKey == "zh-Hans" ? "图片转换为 JPEG 失败" : "Failed to convert image to JPEG"])
         }
         let base64String = imageData.base64EncodedString()
-        var imageUrlValue: [String: Any] = [:]
-        if apiConfig.company == "ZHIPUAI" || apiConfig.company == "HANLIN" {
-            imageUrlValue["url"] = base64String
-        } else if apiConfig.company == "XAI" {
-            imageUrlValue["url"] = "data:image/jpeg;base64,\(base64String)"
-            imageUrlValue["detail"] = "high"
-        } else {
-            imageUrlValue["url"] = "data:image/jpeg;base64,\(base64String)"
-        }
+        let imageUrlValue = apiConfig.profile.imageURLValue(base64String: base64String)
         
-        var messages: [[String: Any]] = [
+        let messages: [[String: Any]] = [
             [
                 "role": "user",
                 "content": [
@@ -916,67 +613,11 @@ class SystemOptimizer {
             ]
         ]
         
-        var requestBody: [String: Any] = [
-            "model": optimizationModelName,
-            "messages": messages,
-            "temperature": 0.6,
-            "stream": false
-        ]
-
-        applyThinkingParametersIfNeeded(
-            supportReasoningChange: apiConfig.supportReasoningChange,
-            company: apiConfig.company,
-            requestBody: &requestBody,
-            messages: &messages
-        )
-        
-        var request = URLRequest(url: apiConfig.url)
-        request.httpMethod = "POST"
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.setValue("Bearer \(apiConfig.apiKey)", forHTTPHeaderField: "Authorization")
-        request.httpBody = try JSONSerialization.data(withJSONObject: requestBody, options: [])
-        
-        let (data, response) = try await URLSession.shared.data(for: request)
-        
-        guard let httpResponse = response as? HTTPURLResponse else {
-            throw NSError(domain: "NetworkError", code: -1,
-                          userInfo: [NSLocalizedDescriptionKey: "无法获取HTTP响应"])
-        }
-
-        guard 200...299 ~= httpResponse.statusCode else {
-            // 尝试获取详细错误信息
-            var errorDetail = ""
-            if let errorData = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
-                if let error = errorData["error"] as? [String: Any],
-                   let message = error["message"] as? String {
-                    errorDetail = message
-                } else if let message = errorData["message"] as? String {
-                    errorDetail = message
-                } else if let errorString = String(data: data, encoding: .utf8) {
-                    errorDetail = errorString
-                }
-            }
-            throw NSError(domain: "NetworkError", code: httpResponse.statusCode,
-                          userInfo: [NSLocalizedDescriptionKey: "请求错误 (状态码: \(httpResponse.statusCode)): \(errorDetail)"])
-        }
-        
-        guard let jsonObject = try JSONSerialization.jsonObject(with: data, options: [])
-                as? [String: Any],
-              let choices = jsonObject["choices"] as? [[String: Any]],
-              let optimizedPrompt = choices.first?["message"] as? [String: Any],
-              let optimizedContent = optimizedPrompt["content"] as? String else {
-            throw NSError(domain: "ParsingError", code: -1,
-                          userInfo: [NSLocalizedDescriptionKey: "解析 API 响应失败"])
-        }
-        
-        return optimizedContent
+        return try await apiConfig.complete(messages, temperature: 0.6)
     }
     
     // MARK: 自动生成群聊标题
     func autoChatName(historyMessage: String) async throws -> String {
-        let apiConfig = try fetchAPIConfig(isVisual: false)
-        let optimizationModelName = restoreBaseModelName(from: apiConfig.modelName)
-        
         let currentLanguage = Locale.preferredLanguages.first ?? "zh-Hans"
         let languageKey = currentLanguage.hasPrefix("zh") ? "zh-Hans" : "en"
         let systemMessages: [String: String] = [
@@ -984,73 +625,25 @@ class SystemOptimizer {
             "en": "Please give a title for the group chat based on the content of the group chat below, you can add emoji as appropriate to the content and the occasion, with a total character count of no more than 6 words. Just give the title directly in plain text, no extra explanation is needed."
         ]
         let systemMessage = systemMessages[languageKey] ?? systemMessages["zh-Hans"]!
-        var messages: [[String: Any]] = [
-            [
-                "role": "user",
-                "content": "\(systemMessage):\n\n\(historyMessage)"
+        let result = try await LocalTextOptimizer.run(
+            prompt: historyMessage,
+            instructions: systemMessage
+        ) {
+            let apiConfig = try self.fetchAPIConfig(isVisual: false)
+            let messages: [[String: Any]] = [
+                [
+                    "role": "user",
+                    "content": "\(systemMessage):\n\n\(historyMessage)"
+                ]
             ]
-        ]
-        
-        var requestBody: [String: Any] = [
-            "model": optimizationModelName,
-            "messages": messages,
-            "temperature": 1.0,
-            "stream": false
-        ]
-
-        applyThinkingParametersIfNeeded(
-            supportReasoningChange: apiConfig.supportReasoningChange,
-            company: apiConfig.company,
-            requestBody: &requestBody,
-            messages: &messages
-        )
-        
-        var request = URLRequest(url: apiConfig.url)
-        request.httpMethod = "POST"
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.setValue("Bearer \(apiConfig.apiKey)", forHTTPHeaderField: "Authorization")
-        request.httpBody = try JSONSerialization.data(withJSONObject: requestBody, options: [])
-        
-        let (data, response) = try await URLSession.shared.data(for: request)
-        
-        guard let httpResponse = response as? HTTPURLResponse else {
-            throw NSError(domain: "NetworkError", code: -1,
-                          userInfo: [NSLocalizedDescriptionKey: "无法获取HTTP响应"])
+            return try await apiConfig.complete(messages, temperature: 1.0)
         }
-
-        guard 200...299 ~= httpResponse.statusCode else {
-            // 尝试获取详细错误信息
-            var errorDetail = ""
-            if let errorData = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
-                if let error = errorData["error"] as? [String: Any],
-                   let message = error["message"] as? String {
-                    errorDetail = message
-                } else if let message = errorData["message"] as? String {
-                    errorDetail = message
-                } else if let errorString = String(data: data, encoding: .utf8) {
-                    errorDetail = errorString
-                }
-            }
-            throw NSError(domain: "NetworkError", code: httpResponse.statusCode,
-                          userInfo: [NSLocalizedDescriptionKey: "请求错误 (状态码: \(httpResponse.statusCode)): \(errorDetail)"])
-        }
-        
-        guard let jsonObject = try JSONSerialization.jsonObject(with: data, options: [])
-                as? [String: Any],
-              let choices = jsonObject["choices"] as? [[String: Any]],
-              let optimizedPrompt = choices.first?["message"] as? [String: Any],
-              let optimizedContent = optimizedPrompt["content"] as? String else {
-            throw NSError(domain: "ParsingError", code: -1,
-                          userInfo: [NSLocalizedDescriptionKey: "解析 API 响应失败"])
-        }
-        
-        return optimizedContent
+        return result.text
     }
     
     // MARK: 自动生成智能体设定
     func autoFillCharacterPrompt(inputName: String) async throws -> String {
         let apiConfig = try fetchAPIConfig(isVisual: false)
-        let optimizationModelName = restoreBaseModelName(from: apiConfig.modelName)
         
         let currentLanguage = Locale.preferredLanguages.first ?? "zh-Hans"
         let systemPrompt: [String: String] = [
@@ -1058,70 +651,16 @@ class SystemOptimizer {
             "en": "Please write a character profile for the agent named “\(inputName)”, including personality, hobbies, and response style. Return the result directly without adding any extra explanations."
         ]
         let promptContent = systemPrompt[currentLanguage.hasPrefix("zh") ? "zh-Hans" : "en"]!
-        var messages: [[String: Any]] = [
+        let messages: [[String: Any]] = [
             [ "role": "user", "content": promptContent ]
         ]
         
-        var requestBody: [String: Any] = [
-            "model": optimizationModelName,
-            "messages": messages,
-            "temperature": 1.0,
-            "stream": false
-        ]
-
-        applyThinkingParametersIfNeeded(
-            supportReasoningChange: apiConfig.supportReasoningChange,
-            company: apiConfig.company,
-            requestBody: &requestBody,
-            messages: &messages
-        )
-        
-        var request = URLRequest(url: apiConfig.url)
-        request.httpMethod = "POST"
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.setValue("Bearer \(apiConfig.apiKey)", forHTTPHeaderField: "Authorization")
-        request.httpBody = try JSONSerialization.data(withJSONObject: requestBody, options: [])
-        
-        let (data, response) = try await URLSession.shared.data(for: request)
-        
-        guard let httpResponse = response as? HTTPURLResponse else {
-            throw NSError(domain: "NetworkError", code: -1,
-                          userInfo: [NSLocalizedDescriptionKey: "无法获取HTTP响应"])
-        }
-
-        guard 200...299 ~= httpResponse.statusCode else {
-            // 尝试获取详细错误信息
-            var errorDetail = ""
-            if let errorData = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
-                if let error = errorData["error"] as? [String: Any],
-                   let message = error["message"] as? String {
-                    errorDetail = message
-                } else if let message = errorData["message"] as? String {
-                    errorDetail = message
-                } else if let errorString = String(data: data, encoding: .utf8) {
-                    errorDetail = errorString
-                }
-            }
-            throw NSError(domain: "NetworkError", code: httpResponse.statusCode,
-                          userInfo: [NSLocalizedDescriptionKey: "请求错误 (状态码: \(httpResponse.statusCode)): \(errorDetail)"])
-        }
-        
-        guard let jsonObject = try JSONSerialization.jsonObject(with: data, options: [])
-                as? [String: Any],
-              let choices = jsonObject["choices"] as? [[String: Any]],
-              let optimizedPrompt = choices.first?["message"] as? [String: Any],
-              let optimizedContent = optimizedPrompt["content"] as? String else {
-            throw NSError(domain: "ParsingError", code: -1,
-                          userInfo: [NSLocalizedDescriptionKey: "解析 API 响应失败"])
-        }
-        
-        return optimizedContent
+        return try await apiConfig.complete(messages, temperature: 1.0)
     }
     
     // MARK: 翻译功能
     func translatePrompt(inputPrompt: String) async throws -> String {
         let apiConfig = try fetchAPIConfig(isVisual: false)
-        let optimizationModelName = restoreBaseModelName(from: apiConfig.modelName)
         
         let systemPrompt: [String: String] = [
             "zh-Hans": "请直接翻译以下内容，保留原意。如果输入内容是中文，则翻译为英文；如果是其他语言，则翻译为中文。直接给出翻译结果，不要添加额外信息。",
@@ -1129,86 +668,24 @@ class SystemOptimizer {
         ]
         let currentLanguage = Locale.preferredLanguages.first ?? "zh-Hans"
         let promptContent = systemPrompt[currentLanguage.hasPrefix("zh") ? "zh-Hans" : "en"]!
-        var messages: [[String: Any]] = [
+        let messages: [[String: Any]] = [
             [ "role": "system", "content": promptContent ],
             [ "role": "user", "content": inputPrompt ]
         ]
         
-        var requestBody: [String: Any] = [
-            "model": optimizationModelName,
-            "messages": messages,
-            "temperature": 0.9,
-            "stream": false
-        ]
-
-        applyThinkingParametersIfNeeded(
-            supportReasoningChange: apiConfig.supportReasoningChange,
-            company: apiConfig.company,
-            requestBody: &requestBody,
-            messages: &messages
-        )
-        
-        var request = URLRequest(url: apiConfig.url)
-        request.httpMethod = "POST"
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.setValue("Bearer \(apiConfig.apiKey)", forHTTPHeaderField: "Authorization")
-        request.httpBody = try JSONSerialization.data(withJSONObject: requestBody, options: [])
-        
-        let (data, response) = try await URLSession.shared.data(for: request)
-        
-        guard let httpResponse = response as? HTTPURLResponse else {
-            throw NSError(domain: "NetworkError", code: -1,
-                          userInfo: [NSLocalizedDescriptionKey: "无法获取HTTP响应"])
-        }
-
-        guard 200...299 ~= httpResponse.statusCode else {
-            // 尝试获取详细错误信息
-            var errorDetail = ""
-            if let errorData = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
-                if let error = errorData["error"] as? [String: Any],
-                   let message = error["message"] as? String {
-                    errorDetail = message
-                } else if let message = errorData["message"] as? String {
-                    errorDetail = message
-                } else if let errorString = String(data: data, encoding: .utf8) {
-                    errorDetail = errorString
-                }
-            }
-            throw NSError(domain: "NetworkError", code: httpResponse.statusCode,
-                          userInfo: [NSLocalizedDescriptionKey: "请求错误 (状态码: \(httpResponse.statusCode)): \(errorDetail)"])
-        }
-        
-        guard let jsonObject = try JSONSerialization.jsonObject(with: data, options: [])
-                as? [String: Any],
-              let choices = jsonObject["choices"] as? [[String: Any]],
-              let optimizedPrompt = choices.first?["message"] as? [String: Any],
-              let optimizedContent = optimizedPrompt["content"] as? String else {
-            throw NSError(domain: "ParsingError", code: -1,
-                          userInfo: [NSLocalizedDescriptionKey: "解析 API 响应失败"])
-        }
-        
-        return optimizedContent
+        return try await apiConfig.complete(messages, temperature: 0.9)
     }
     
     // MARK: OCR功能
     func ocrPrompt(inputImage: UIImage) async throws -> String {
         let apiConfig = try fetchAPIConfig(isVisual: true)
-        let optimizationModelName = restoreBaseModelName(from: apiConfig.modelName)
         
         guard let imageData = inputImage.jpegData(compressionQuality: 0.9) else {
             throw NSError(domain: "FileError", code: -1,
                           userInfo: [NSLocalizedDescriptionKey: "无法解析图片数据"])
         }
         let base64String = imageData.base64EncodedString()
-        var imageUrlValue: [String: Any] = [:]
-        if apiConfig.company == "ZHIPUAI" || apiConfig.company == "HANLIN" {
-            imageUrlValue["url"] = base64String
-        } else if apiConfig.company == "XAI" {
-            imageUrlValue["url"] = "data:image/jpeg;base64,\(base64String)"
-            imageUrlValue["detail"] = "high"
-        } else {
-            imageUrlValue["url"] = "data:image/jpeg;base64,\(base64String)"
-        }
+        let imageUrlValue = apiConfig.profile.imageURLValue(base64String: base64String)
         
         let extractionPrompts: [String: String] = [
             "zh-Hans": "请直接提取图片中所有文字内容，确保不遗漏任何信息，并整理为清晰、规范的Markdown格式纯文本文档。不要添加任何额外说明或解释。",
@@ -1216,7 +693,7 @@ class SystemOptimizer {
         ]
         let currentLanguage = Locale.preferredLanguages.first ?? "zh-Hans"
         let promptText = extractionPrompts[currentLanguage.hasPrefix("zh") ? "zh-Hans" : "en"]!
-        var messages: [[String: Any]] = [
+        let messages: [[String: Any]] = [
             [
                 "role": "user",
                 "content": [
@@ -1226,58 +703,6 @@ class SystemOptimizer {
             ]
         ]
         
-        var requestBody: [String: Any] = [
-            "model": optimizationModelName,
-            "messages": messages,
-            "stream": false
-        ]
-
-        applyThinkingParametersIfNeeded(
-            supportReasoningChange: apiConfig.supportReasoningChange,
-            company: apiConfig.company,
-            requestBody: &requestBody,
-            messages: &messages
-        )
-        
-        var request = URLRequest(url: apiConfig.url)
-        request.httpMethod = "POST"
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.setValue("Bearer \(apiConfig.apiKey)", forHTTPHeaderField: "Authorization")
-        request.httpBody = try JSONSerialization.data(withJSONObject: requestBody, options: [])
-        
-        let (data, response) = try await URLSession.shared.data(for: request)
-        
-        guard let httpResponse = response as? HTTPURLResponse else {
-            throw NSError(domain: "NetworkError", code: -1,
-                          userInfo: [NSLocalizedDescriptionKey: "无法获取HTTP响应"])
-        }
-
-        guard 200...299 ~= httpResponse.statusCode else {
-            // 尝试获取详细错误信息
-            var errorDetail = ""
-            if let errorData = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
-                if let error = errorData["error"] as? [String: Any],
-                   let message = error["message"] as? String {
-                    errorDetail = message
-                } else if let message = errorData["message"] as? String {
-                    errorDetail = message
-                } else if let errorString = String(data: data, encoding: .utf8) {
-                    errorDetail = errorString
-                }
-            }
-            throw NSError(domain: "NetworkError", code: httpResponse.statusCode,
-                          userInfo: [NSLocalizedDescriptionKey: "请求错误 (状态码: \(httpResponse.statusCode)): \(errorDetail)"])
-        }
-        
-        guard let jsonObject = try JSONSerialization.jsonObject(with: data, options: [])
-                as? [String: Any],
-              let choices = jsonObject["choices"] as? [[String: Any]],
-              let optimizedPrompt = choices.first?["message"] as? [String: Any],
-              let optimizedContent = optimizedPrompt["content"] as? String else {
-            throw NSError(domain: "ParsingError", code: -1,
-                          userInfo: [NSLocalizedDescriptionKey: "解析 API 响应失败"])
-        }
-        
-        return optimizedContent
+        return try await apiConfig.complete(messages, temperature: 0)
     }
 }

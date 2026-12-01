@@ -1,6 +1,1440 @@
 {
   "sourceLanguage" : "zh-Hans",
   "strings" : {
+    "网页阅读" : {
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Web Reader" } } }
+    },
+    "读取当前页" : {
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Read Current Page" } } }
+    },
+    "提交网页表单？" : {
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Submit Web Form?" } } }
+    },
+    "提交" : {
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Submit" } } }
+    },
+    "当前页面尚无可读取的正文。" : {
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "There is no readable text on this page yet." } } }
+    },
+    "PDF 中没有可读取的文字。" : {
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "No readable text was found in this PDF." } } }
+    },
+    "导出 Excel 工作簿" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Export Excel Workbook" } }
+      }
+    },
+    "查询结果过大，无法导出工作簿。请缩小查询范围。" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "The result is too large to export. Narrow the query and try again." } }
+      }
+    },
+    "Word 文档 (.docx)（文本）" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Word Document (.docx, text only)" } }
+      }
+    },
+    "文档导出失败" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Document Export Failed" } }
+      }
+    },
+    "发送" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Send" } }
+      }
+    },
+    "拍照" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Take Photo" } }
+      }
+    },
+    "分析图片" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Analyze Image" } }
+      }
+    },
+    "追加指令" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Add instruction" } }
+      }
+    },
+    "本次回复后发送" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Send after this response" } }
+      }
+    },
+    "请重新选择当前百炼工作空间的向量模型。" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Select an embedding model from the current Model Studio workspace." } }
+      }
+    },
+    "向量模型工作空间域名" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Embedding Workspace Host" } }
+      }
+    },
+    "获取向量模型" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Fetch Embedding Models" } }
+      }
+    },
+    "暂无运行结果" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : { "state" : "translated", "value" : "No Run Results" }
+        }
+      }
+    },
+    "本机工作区" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : { "state" : "translated", "value" : "Local Workspace" }
+        }
+      }
+    },
+    "画布" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : { "state" : "translated", "value" : "Canvas" }
+        }
+      }
+    },
+    "选择会话" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : { "state" : "translated", "value" : "Select a Conversation" }
+        }
+      }
+    },
+    "暂无成果物" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : { "state" : "translated", "value" : "No Artifacts" }
+        }
+      }
+    },
+    "成果物" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : { "state" : "translated", "value" : "Artifacts" }
+        }
+      }
+    },
+    "在新窗口打开" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : { "state" : "translated", "value" : "Open in New Window" }
+        }
+      }
+    },
+    "打开画布" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : { "state" : "translated", "value" : "Open Canvas" }
+        }
+      }
+    },
+    "停止回复" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : { "state" : "translated", "value" : "Stop Response" }
+        }
+      }
+    },
+    "发送消息" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : { "state" : "translated", "value" : "Send Message" }
+        }
+      }
+    },
+    "新建对话" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : { "state" : "translated", "value" : "New Conversation" }
+        }
+      }
+    },
+    "会话" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : { "state" : "translated", "value" : "Conversation" }
+        }
+      }
+    },
+    "每次最多添加五份文档。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : { "state" : "translated", "value" : "You can attach up to five documents at a time." }
+        }
+      }
+    },
+    "当前模型无法再添加图片。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : { "state" : "translated", "value" : "No more images can be added to this model." }
+        }
+      }
+    },
+    "无法添加附件" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : { "state" : "translated", "value" : "Couldn’t Add Attachment" }
+        }
+      }
+    },
+    "此设备尚未找到这项内容。同步完成后可以重试。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : { "state" : "translated", "value" : "This item is unavailable on this device. Try again after syncing." }
+        }
+      }
+    },
+    "此设备的工作区中没有这份运行结果。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : { "state" : "translated", "value" : "This run result is unavailable in the workspace on this device." }
+        }
+      }
+    },
+    "继续聊天" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : { "state" : "translated", "value" : "Continue Conversation" }
+        }
+      }
+    },
+    "接力" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : { "state" : "translated", "value" : "Handoff" }
+        }
+      }
+    },
+    "工具输出" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : { "state" : "translated", "value" : "Tool Output" }
+        }
+      }
+    },
+    "打开运行结果" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : { "state" : "translated", "value" : "Open Run Result" }
+        }
+      }
+    },
+    "运行结果" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : { "state" : "translated", "value" : "Run Result" }
+        }
+      }
+    },
+    "打开知识文档" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : { "state" : "translated", "value" : "Open Knowledge Document" }
+        }
+      }
+    },
+    "知识文档" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : { "state" : "translated", "value" : "Knowledge Document" }
+        }
+      }
+    },
+    "在快捷指令中轻点添加，选择自动化，再设置触发条件，例如每天早上 8 点。" : {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "In Shortcuts, tap Add, choose an automation, then set a trigger such as 8 AM each day."
+          }
+        }
+      }
+    },
+    "已收到 %lld 个字符" : {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Received %lld characters"
+          }
+        }
+      }
+    },
+    "准备输入" : {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Preparing input"
+          }
+        }
+      }
+    },
+    "等待模型响应" : {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Waiting for model response"
+          }
+        }
+      }
+    },
+    "问翰林" : {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ask Hanlin"
+          }
+        }
+      }
+    },
+    "翰林晨报" : {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hanlin daily brief"
+          }
+        }
+      }
+    },
+    "运行技能" : {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Run skill"
+          }
+        }
+      }
+    },
+    "问题" : {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Question"
+          }
+        }
+      }
+    },
+    "附件" : {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Attachments"
+          }
+        }
+      }
+    },
+    "任务说明" : {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Task instructions"
+          }
+        }
+      }
+    },
+    "关注事项" : {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Focus"
+          }
+        }
+      }
+    },
+    "二进制文件" : {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Binary file"
+          }
+        }
+      }
+    },
+    "提醒分钟数" : {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reminder minutes"
+          }
+        }
+      }
+    },
+    "请输入问题。" : {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enter a question."
+          }
+        }
+      }
+    },
+    "快捷指令自动化" : {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Shortcuts automation"
+          }
+        }
+      }
+    },
+    "打开快捷指令" : {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open Shortcuts"
+          }
+        }
+      }
+    },
+    "个人自动化" : {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Personal automation"
+          }
+        }
+      }
+    },
+    "在快捷指令的「自动化」中添加触发条件，例如每天早上 8 点。" : {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "In Shortcuts, create an automation with a trigger, such as 8 AM each day."
+          }
+        }
+      }
+    },
+    "添加「翰林晨报」或「运行技能」动作。技能和任务说明可以提前选好。" : {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add the Hanlin daily brief or Run skill action. You can set the skill and instructions in advance."
+          }
+        }
+      }
+    },
+    "若要保存或播报结果，在动作后添加备忘录或朗读文本。" : {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add a Notes or Speak Text action to save the result or hear it aloud."
+          }
+        }
+      }
+    },
+    "整理今天的晨报。根据可用的日程与提醒工具列出今日安排和待办；无法读取时说明原因，勿虚构。" : {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prepare today's brief. Use available calendar and reminder tools to list today's events and tasks. If access is unavailable, say so and do not invent entries."
+          }
+        }
+      }
+    },
+    "参数" : { "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Arguments" } } } },
+    "运行技能脚本" : { "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Run skill script" } } } },
+    "预览" : { "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Preview" } } } },
+    "从链接导入技能" : { "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Import skill from link" } } } },
+    "从文件导入技能" : {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Import skill from Files"
+          }
+        }
+      }
+    },
+    "脚本文件" : {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Scripts"
+          }
+        }
+      }
+    },
+    "可能的脚本调用" : {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Potential script calls"
+          }
+        }
+      }
+    },
+    "外部地址" : {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "External addresses"
+          }
+        }
+      }
+    },
+    "较大文件" : {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Large files"
+          }
+        }
+      }
+    },
+    "扫描未发现脚本调用、外部地址或较大文件。" : {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No script calls, external addresses, or large files detected."
+          }
+        }
+      }
+    },
+    "包内文件" : {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Package files"
+          }
+        }
+      }
+    },
+    "技能正文" : {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Instructions"
+          }
+        }
+      }
+    },
+    "安装预览" : {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Review installation"
+          }
+        }
+      }
+    },
+    "安装" : {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Install"
+          }
+        }
+      }
+    },
+    "已有同名技能。" : {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A skill with this name is already installed."
+          }
+        }
+      }
+    },
+    "自定义提示词" : {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Custom prompt"
+          }
+        }
+      }
+    },
+    "在提示词上向右轻扫，可转换为技能。" : {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Swipe right on a prompt to convert it into a skill."
+          }
+        }
+      }
+    },
+    "技能库" : {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Skill library"
+          }
+        }
+      }
+    },
+    "允许聊天使用" : {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enable in chat"
+          }
+        }
+      }
+    },
+    "技能说明" : {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Skill description"
+          }
+        }
+      }
+    },
+    "导出技能目录" : {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Export skill folder"
+          }
+        }
+      }
+    },
+    "技能" : {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Skill"
+          }
+        }
+      }
+    },
+    "转换为技能" : {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Convert to skill"
+          }
+        }
+      }
+    },
+    "技能未启用或不存在。" : {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This skill is disabled or unavailable."
+          }
+        }
+      }
+    },
+    "正在准备设备端语言模型…" : { "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Preparing on-device language model…" } } } },
+    "设备端向量模型" : { "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "On-device embedding" } } } },
+    "记忆类别" : {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Memory category"
+          }
+        }
+      }
+    },
+    "记录置信度" : {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Record confidence"
+          }
+        }
+      }
+    },
+    "来源会话" : {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Source conversation"
+          }
+        }
+      }
+    },
+    "最近使用" : {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Last used"
+          }
+        }
+      }
+    },
+    "聊天工具" : {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chat tools"
+          }
+        }
+      }
+    },
+    "按需发现" : {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Discover on demand"
+          }
+        }
+      }
+    },
+    "直接提供" : {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Provide directly"
+          }
+        }
+      }
+    },
+    "调用 MCP 工具" : {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Call MCP tool"
+          }
+        }
+      }
+    },
+    "允许此次调用" : {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Allow this call"
+          }
+        }
+      }
+    },
+    "服务器资源" : {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Server resources"
+          }
+        }
+      }
+    },
+    "服务器提示词" : {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Server prompts"
+          }
+        }
+      }
+    },
+    "没有可用资源" : {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No resources available"
+          }
+        }
+      }
+    },
+    "没有可用提示词" : {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No prompts available"
+          }
+        }
+      }
+    },
+    "资源为空" : {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Empty resource"
+          }
+        }
+      }
+    },
+    "分享资源文件" : {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Share resource file"
+          }
+        }
+      }
+    },
+    "分享消息内容" : {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Share message content"
+          }
+        }
+      }
+    },
+    "提示词为空" : {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Empty prompt"
+          }
+        }
+      }
+    },
+    "获取提示词" : {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Get prompt"
+          }
+        }
+      }
+    },
+    "重试" : {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Retry"
+          }
+        }
+      }
+    },
+    "请在本机输入服务器令牌。" : { "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Enter the server token on this device." } } } },
+    "MCP 服务器" : {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "MCP servers"
+          }
+        }
+      }
+    },
+    "添加 MCP 服务器" : {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add MCP server"
+          }
+        }
+      }
+    },
+    "服务器名称" : {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Server name"
+          }
+        }
+      }
+    },
+    "HTTPS Endpoint" : {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "HTTPS endpoint"
+          }
+        }
+      }
+    },
+    "Bearer Token（可选）" : {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bearer token (optional)"
+          }
+        }
+      }
+    },
+    "此服务器未提供工具" : {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This server offers no tools"
+          }
+        }
+      }
+    },
+    "重新连接" : {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reconnect"
+          }
+        }
+      }
+    },
+    "参数定义" : {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Parameter schema"
+          }
+        }
+      }
+    },
+    "工具参数（JSON）" : {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tool arguments (JSON)"
+          }
+        }
+      }
+    },
+    "调用工具" : {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Call tool"
+          }
+        }
+      }
+    },
+    "工具执行失败" : {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tool execution failed"
+          }
+        }
+      }
+    },
+    "工具结果" : {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tool result"
+          }
+        }
+      }
+    },
+    "分享完整结果" : {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Share full result"
+          }
+        }
+      }
+    },
+    "会话分支" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conversation branches"
+          }
+        }
+      }
+    },
+    "保存记忆" : {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Save memory"
+          }
+        }
+      }
+    },
+    "更新记忆" : {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Update memory"
+          }
+        }
+      }
+    },
+    "创建知识文档" : {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Create knowledge document"
+          }
+        }
+      }
+    },
+    "创建网页" : {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Create webpage"
+          }
+        }
+      }
+    },
+    "创建画布" : {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Create canvas"
+          }
+        }
+      }
+    },
+    "修改画布" : {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Edit canvas"
+          }
+        }
+      }
+    },
+    "用户已拒绝本次任务使用此工具。" : {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The user declined this tool for this task."
+          }
+        }
+      }
+    },
+    "此模型未启用文本或图像生成，请在模型设置中检查能力。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Text and image generation are disabled for this model. Check its capabilities in model settings."
+          }
+        }
+      }
+    },
+    "请先在设置中选择优化模型。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Select an optimization model in Settings first."
+          }
+        }
+      }
+    },
+    "上下文：%lld token" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Context: %lld tokens"
+          }
+        }
+      }
+    },
+    "输出上限：%lld token" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Output limit: %lld tokens"
+          }
+        }
+      }
+    },
+    "[语音]" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "[Audio]"
+          }
+        }
+      }
+    },
+    "已报告用量：%lld token" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reported usage: %lld tokens"
+          }
+        }
+      }
+    },
+    "执行完成，无输出。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Finished without output."
+          }
+        }
+      }
+    },
+    "运行代码" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Run code"
+          }
+        }
+      }
+    },
+    "停止执行" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stop execution"
+          }
+        }
+      }
+    },
+    "导入数据表" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Import table"
+          }
+        }
+      }
+    },
+    "在本机运行 Python" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Run Python on this device"
+          }
+        }
+      }
+    },
+    "允许本次任务" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Allow for this task"
+          }
+        }
+      }
+    },
+    "无法读取此设备工作区中的图表。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The plot could not be read from this device’s workspace."
+          }
+        }
+      }
+    },
+    "无法读取此设备工作区中的上次运行结果。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The last result could not be read from this device’s workspace."
+          }
+        }
+      }
+    },
+    "确认添加" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Confirm addition"
+          }
+        }
+      }
+    },
+    "写入后 %lld 分钟提醒" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Notify %lld minutes after saving"
+          }
+        }
+      }
+    },
+    "截止前 %lld 分钟提醒" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Notify %lld minutes before due"
+          }
+        }
+      }
+    },
+    "开始时间" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Start"
+          }
+        }
+      }
+    },
+    "结束时间" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "End"
+          }
+        }
+      }
+    },
+    "截止时间" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Due"
+          }
+        }
+      }
+    },
+    "优先级" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Priority"
+          }
+        }
+      }
+    },
+    "地点" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Location"
+          }
+        }
+      }
+    },
+    "备注" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Notes"
+          }
+        }
+      }
+    },
+    "添加日历事件" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Add calendar event"
+          }
+        }
+      }
+    },
+    "添加提醒事项" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Add reminder"
+          }
+        }
+      }
+    },
+    "未完成" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Incomplete"
+          }
+        }
+      }
+    },
+    "已完成" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Completed"
+          }
+        }
+      }
+    },
+    "company_PERPLEXITY_ORCHESTRATOR" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Perplexity Orchestrator"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Perplexity Orchestrator"
+          }
+        }
+      }
+    },
+    "company_ZHIPU_CODING" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zhipu GLM Coding Plan"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "智谱 Coding Plan"
+          }
+        }
+      }
+    },
+    "company_MINIMAX_MPLAN" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "MiniMax M Plan"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "MiniMax M Plan"
+          }
+        }
+      }
+    },
+    "聊天接口协议" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chat API protocol"
+          }
+        }
+      }
+    },
+    "代码执行已关闭" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Code execution is turned off"
+          }
+        }
+      }
+    },
+    "执行完成，无文本输出" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Execution completed with no text output"
+          }
+        }
+      }
+    },
+    "通过 OpenAI Code Interpreter 运行 Python" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Run Python with OpenAI Code Interpreter"
+          }
+        }
+      }
+    },
+    "录制模型响应样本" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Record model response fixtures"
+          }
+        }
+      }
+    },
     "" : {
 
     },

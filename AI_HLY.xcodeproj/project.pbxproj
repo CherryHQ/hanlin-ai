@@ -8,12 +8,11 @@
 
 /* Begin PBXBuildFile section */
 		D786F6B02E63DE70004DAC20 /* LLM in Frameworks */ = {isa = PBXBuildFile; productRef = D786F6AF2E63DE70004DAC20 /* LLM */; };
-		D7D5EE3C2DD58CF000B89AAD /* CoreXLSX in Frameworks */ = {isa = PBXBuildFile; productRef = D7D5EE3B2DD58CF000B89AAD /* CoreXLSX */; };
-		D7D5EE3F2DD58D0600B89AAD /* RichTextKit in Frameworks */ = {isa = PBXBuildFile; productRef = D7D5EE3E2DD58D0600B89AAD /* RichTextKit */; };
-		D7D5EE422DD58D3800B89AAD /* LaTeXSwiftUI in Frameworks */ = {isa = PBXBuildFile; productRef = D7D5EE412DD58D3800B89AAD /* LaTeXSwiftUI */; };
-		D7D5EE482DD58D7F00B89AAD /* ZIPFoundation in Frameworks */ = {isa = PBXBuildFile; productRef = D7D5EE472DD58D7F00B89AAD /* ZIPFoundation */; };
-		D7D5EE4B2DD590A100B89AAD /* MarkdownUI in Frameworks */ = {isa = PBXBuildFile; productRef = D7D5EE4A2DD590A100B89AAD /* MarkdownUI */; };
-		D7D5EE4E2DD590C500B89AAD /* SwiftSoup in Frameworks */ = {isa = PBXBuildFile; productRef = D7D5EE4D2DD590C500B89AAD /* SwiftSoup */; };
+		D7D5EE3F2DD58D0600B89AAD /* HanlinKit in Frameworks */ = {isa = PBXBuildFile; productRef = D7D5EE3E2DD58D0600B89AAD /* HanlinKit */; };
+		E40100012F00000100000001 /* HLFoundation in Frameworks */ = {isa = PBXBuildFile; productRef = E40100022F00000100000001 /* HLFoundation */; };
+		E40200012F00000100000001 /* HLFoundation in Frameworks */ = {isa = PBXBuildFile; productRef = E40200022F00000100000001 /* HLFoundation */; };
+		E40100032F00000100000001 /* ShareExtension.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = E40100042F00000100000001 /* ShareExtension.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		E40200032F00000100000001 /* HanlinWidgets.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = E40200042F00000100000001 /* HanlinWidgets.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 /* End PBXBuildFile section */
 
 /* Begin PBXCopyFilesBuildPhase section */
@@ -25,6 +24,18 @@
 			files = (
 			);
 			name = "Embed ExtensionKit Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		E40000012F00000100000001 /* Embed Foundation Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				E40100032F00000100000001 /* ShareExtension.appex in Embed Foundation Extensions */,
+				E40200032F00000100000001 /* HanlinWidgets.appex in Embed Foundation Extensions */,
+			);
+			name = "Embed Foundation Extensions";
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 		D79AD5752DB545F9000646D4 /* Embed Frameworks */ = {
@@ -42,12 +53,49 @@
 /* Begin PBXFileReference section */
 		D7B6C3C12D50A55D004E3AD6 /* AI_Hanlin.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = AI_Hanlin.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		D7C6558C2E6C731A0041F1C7 /* Config.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Config.xcconfig; sourceTree = "<group>"; };
+		ACFD4E4D511E48E29750B881 /* AI_HLYTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = AI_HLYTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		E40100042F00000100000001 /* ShareExtension.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = ShareExtension.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		E40200042F00000100000001 /* HanlinWidgets.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = HanlinWidgets.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
+
+/* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
+		E40100052F00000100000001 /* Exceptions for "ShareExtension" folder in "ShareExtension" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				Info.plist,
+			);
+			target = E40100102F00000100000001 /* ShareExtension */;
+		};
+		E40200052F00000100000001 /* Exceptions for "HanlinWidgets" folder in "HanlinWidgets" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				Info.plist,
+			);
+			target = E40200102F00000100000001 /* HanlinWidgets */;
+		};
+/* End PBXFileSystemSynchronizedBuildFileExceptionSet section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
 		D7B6C3C32D50A55D004E3AD6 /* AI_HLY */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
 			path = AI_HLY;
+			sourceTree = "<group>";
+		};
+		B6813A9EE33146D4A21A2B9E /* AI_HLYTests */ = {isa = PBXFileSystemSynchronizedRootGroup; path = AI_HLYTests; sourceTree = "<group>"; };
+		E40100062F00000100000001 /* ShareExtension */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			exceptions = (
+				E40100052F00000100000001 /* Exceptions for "ShareExtension" folder in "ShareExtension" target */,
+			);
+			path = Extensions/ShareExtension;
+			sourceTree = "<group>";
+		};
+		E40200062F00000100000001 /* HanlinWidgets */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			exceptions = (
+				E40200052F00000100000001 /* Exceptions for "HanlinWidgets" folder in "HanlinWidgets" target */,
+			);
+			path = Extensions/HanlinWidgets;
 			sourceTree = "<group>";
 		};
 /* End PBXFileSystemSynchronizedRootGroup section */
@@ -57,13 +105,24 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				D7D5EE3F2DD58D0600B89AAD /* RichTextKit in Frameworks */,
-				D7D5EE3C2DD58CF000B89AAD /* CoreXLSX in Frameworks */,
-				D7D5EE4B2DD590A100B89AAD /* MarkdownUI in Frameworks */,
-				D7D5EE422DD58D3800B89AAD /* LaTeXSwiftUI in Frameworks */,
+				D7D5EE3F2DD58D0600B89AAD /* HanlinKit in Frameworks */,
 				D786F6B02E63DE70004DAC20 /* LLM in Frameworks */,
-				D7D5EE482DD58D7F00B89AAD /* ZIPFoundation in Frameworks */,
-				D7D5EE4E2DD590C500B89AAD /* SwiftSoup in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		E40100072F00000100000001 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				E40100012F00000100000001 /* HLFoundation in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		E40200072F00000100000001 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				E40200012F00000100000001 /* HLFoundation in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -81,6 +140,9 @@
 			isa = PBXGroup;
 			children = (
 				D7B6C3C32D50A55D004E3AD6 /* AI_HLY */,
+				B6813A9EE33146D4A21A2B9E /* AI_HLYTests */,
+				E40100062F00000100000001 /* ShareExtension */,
+				E40200062F00000100000001 /* HanlinWidgets */,
 				D73E23062D817B1300ACC644 /* Frameworks */,
 				D7B6C3C22D50A55D004E3AD6 /* Products */,
 				D7C6558C2E6C731A0041F1C7 /* Config.xcconfig */,
@@ -91,6 +153,9 @@
 			isa = PBXGroup;
 			children = (
 				D7B6C3C12D50A55D004E3AD6 /* AI_Hanlin.app */,
+				ACFD4E4D511E48E29750B881 /* AI_HLYTests.xctest */,
+				E40100042F00000100000001 /* ShareExtension.appex */,
+				E40200042F00000100000001 /* HanlinWidgets.appex */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -106,30 +171,98 @@
 				D7B6C3BE2D50A55D004E3AD6 /* Frameworks */,
 				D7B6C3BF2D50A55D004E3AD6 /* Resources */,
 				D73E237E2D818F0300ACC644 /* Embed ExtensionKit Extensions */,
+				E40000012F00000100000001 /* Embed Foundation Extensions */,
 				D79AD5752DB545F9000646D4 /* Embed Frameworks */,
 			);
 			buildRules = (
 			);
 			dependencies = (
+				E40100122F00000100000001 /* PBXTargetDependency */,
+				E40200122F00000100000001 /* PBXTargetDependency */,
 			);
 			fileSystemSynchronizedGroups = (
 				D7B6C3C32D50A55D004E3AD6 /* AI_HLY */,
 			);
 			name = AI_Hanlin;
 			packageProductDependencies = (
-				D7D5EE3B2DD58CF000B89AAD /* CoreXLSX */,
-				D7D5EE3E2DD58D0600B89AAD /* RichTextKit */,
-				D7D5EE412DD58D3800B89AAD /* LaTeXSwiftUI */,
-				D7D5EE472DD58D7F00B89AAD /* ZIPFoundation */,
-				D7D5EE4A2DD590A100B89AAD /* MarkdownUI */,
-				D7D5EE4D2DD590C500B89AAD /* SwiftSoup */,
+				D7D5EE3E2DD58D0600B89AAD /* HanlinKit */,
 				D786F6AF2E63DE70004DAC20 /* LLM */,
 			);
 			productName = AI_HLY;
 			productReference = D7B6C3C12D50A55D004E3AD6 /* AI_Hanlin.app */;
 			productType = "com.apple.product-type.application";
 		};
+		A38E308EBBBA4773B2154086 /* AI_HLYTests */ = {
+            isa = PBXNativeTarget;
+            buildConfigurationList = 644F598FEAEE40D0902B2F4C;
+            buildPhases = (B3E8652ABA2546B398B1C278 /* Resources */, DFEE0262A138430AB5A99ECB,);
+            buildRules = ();
+            dependencies = (306D59DE73134EBA85D9FED0,);
+            fileSystemSynchronizedGroups = (B6813A9EE33146D4A21A2B9E,);
+            name = AI_HLYTests;
+            productName = AI_HLYTests;
+            productReference = ACFD4E4D511E48E29750B881;
+            productType = "com.apple.product-type.bundle.unit-test";
+        };
+		E40100102F00000100000001 /* ShareExtension */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = E40100202F00000100000001 /* Build configuration list for PBXNativeTarget "ShareExtension" */;
+			buildPhases = (
+				E40100082F00000100000001 /* Sources */,
+				E40100072F00000100000001 /* Frameworks */,
+				E40100092F00000100000001 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				E40100062F00000100000001 /* ShareExtension */,
+			);
+			name = ShareExtension;
+			packageProductDependencies = (
+				E40100022F00000100000001 /* HLFoundation */,
+			);
+			productName = ShareExtension;
+			productReference = E40100042F00000100000001 /* ShareExtension.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
+		E40200102F00000100000001 /* HanlinWidgets */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = E40200202F00000100000001 /* Build configuration list for PBXNativeTarget "HanlinWidgets" */;
+			buildPhases = (
+				E40200082F00000100000001 /* Sources */,
+				E40200072F00000100000001 /* Frameworks */,
+				E40200092F00000100000001 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				E40200062F00000100000001 /* HanlinWidgets */,
+			);
+			name = HanlinWidgets;
+			packageProductDependencies = (
+				E40200022F00000100000001 /* HLFoundation */,
+			);
+			productName = HanlinWidgets;
+			productReference = E40200042F00000100000001 /* HanlinWidgets.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
 /* End PBXNativeTarget section */
+
+/* Begin PBXContainerItemProxy section */
+		7E71D8882D1F43D9B448EC3E = {isa = PBXContainerItemProxy; containerPortal = D7B6C3B92D50A55D004E3AD6; proxyType = 1; remoteGlobalIDString = D7B6C3C02D50A55D004E3AD6; remoteInfo = AI_Hanlin; };
+		E40100112F00000100000001 = {isa = PBXContainerItemProxy; containerPortal = D7B6C3B92D50A55D004E3AD6; proxyType = 1; remoteGlobalIDString = E40100102F00000100000001; remoteInfo = ShareExtension; };
+		E40200112F00000100000001 = {isa = PBXContainerItemProxy; containerPortal = D7B6C3B92D50A55D004E3AD6; proxyType = 1; remoteGlobalIDString = E40200102F00000100000001; remoteInfo = HanlinWidgets; };
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXTargetDependency section */
+		306D59DE73134EBA85D9FED0 = {isa = PBXTargetDependency; target = D7B6C3C02D50A55D004E3AD6; targetProxy = 7E71D8882D1F43D9B448EC3E; };
+		E40100122F00000100000001 = {isa = PBXTargetDependency; target = E40100102F00000100000001; targetProxy = E40100112F00000100000001; };
+		E40200122F00000100000001 = {isa = PBXTargetDependency; target = E40200102F00000100000001; targetProxy = E40200112F00000100000001; };
+/* End PBXTargetDependency section */
 
 /* Begin PBXProject section */
 		D7B6C3B92D50A55D004E3AD6 /* Project object */ = {
@@ -155,12 +288,7 @@
 			mainGroup = D7B6C3B82D50A55D004E3AD6;
 			minimizedProjectReferenceProxies = 1;
 			packageReferences = (
-				D7D5EE3A2DD58CF000B89AAD /* XCRemoteSwiftPackageReference "CoreXLSX" */,
-				D7D5EE3D2DD58D0600B89AAD /* XCRemoteSwiftPackageReference "RichTextKit" */,
-				D7D5EE402DD58D3800B89AAD /* XCRemoteSwiftPackageReference "LaTeXSwiftUI" */,
-				D7D5EE462DD58D7F00B89AAD /* XCRemoteSwiftPackageReference "ZIPFoundation" */,
-				D7D5EE492DD590A100B89AAD /* XCRemoteSwiftPackageReference "MarkdownUI" */,
-				D7D5EE4C2DD590C500B89AAD /* XCRemoteSwiftPackageReference "SwiftSoup" */,
+				D7D5EE3D2DD58D0600B89AAD /* XCLocalSwiftPackageReference "HanlinKit" */,
 				D786F6AE2E63DE70004DAC20 /* XCRemoteSwiftPackageReference "LLM" */,
 			);
 			preferredProjectObjectVersion = 77;
@@ -168,7 +296,10 @@
 			projectDirPath = "";
 			projectRoot = "";
 			targets = (
+				A38E308EBBBA4773B2154086 /* AI_HLYTests */,
 				D7B6C3C02D50A55D004E3AD6 /* AI_Hanlin */,
+				E40100102F00000100000001 /* ShareExtension */,
+				E40200102F00000100000001 /* HanlinWidgets */,
 			);
 		};
 /* End PBXProject section */
@@ -181,6 +312,9 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		B3E8652ABA2546B398B1C278 /* Resources */ = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+		E40100092F00000100000001 /* Resources */ = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+		E40200092F00000100000001 /* Resources */ = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
@@ -191,6 +325,9 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		DFEE0262A138430AB5A99ECB /* Sources */ = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+		E40100082F00000100000001 /* Sources */ = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+		E40200082F00000100000001 /* Sources */ = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
 /* End PBXSourcesBuildPhase section */
 
 /* Begin XCBuildConfiguration section */
@@ -335,7 +472,7 @@
 				CODE_SIGN_ENTITLEMENTS = AI_HLY/AI_HLY.entitlements;
 				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 1;
+				CURRENT_PROJECT_VERSION = 2;
 				DEVELOPMENT_ASSET_PATHS = AI_HLY/Views;
 				DEVELOPMENT_TEAM = 87242QY66T;
 				ENABLE_PREVIEWS = YES;
@@ -394,7 +531,7 @@
 				CODE_SIGN_ENTITLEMENTS = AI_HLY/AI_HLY.entitlements;
 				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 1;
+				CURRENT_PROJECT_VERSION = 2;
 				DEVELOPMENT_ASSET_PATHS = AI_HLY/Views;
 				DEVELOPMENT_TEAM = 87242QY66T;
 				ENABLE_PREVIEWS = YES;
@@ -443,6 +580,132 @@
 			};
 			name = Release;
 		};
+		C246894E55784D3A99F8B7BF /* Debug */ = {
+            isa = XCBuildConfiguration;
+            buildSettings = {
+                BUNDLE_LOADER = "$(TEST_HOST)";
+                GENERATE_INFOPLIST_FILE = YES;
+                PRODUCT_BUNDLE_IDENTIFIER = "cherryai.com.AI-HanlinTests";
+                PRODUCT_NAME = "$(TARGET_NAME)";
+                SWIFT_VERSION = 5.0;
+                TARGETED_DEVICE_FAMILY = "1,2";
+                TEST_HOST = "$(BUILT_PRODUCTS_DIR)/AI_Hanlin.app/AI_Hanlin";
+            };
+            name = Debug;
+        };
+		6C124C2AB8E74B10B4A27B4E /* Release */ = {
+            isa = XCBuildConfiguration;
+            buildSettings = {
+                BUNDLE_LOADER = "$(TEST_HOST)";
+                GENERATE_INFOPLIST_FILE = YES;
+                PRODUCT_BUNDLE_IDENTIFIER = "cherryai.com.AI-HanlinTests";
+                PRODUCT_NAME = "$(TARGET_NAME)";
+                SWIFT_VERSION = 5.0;
+                TARGETED_DEVICE_FAMILY = "1,2";
+                TEST_HOST = "$(BUILT_PRODUCTS_DIR)/AI_Hanlin.app/AI_Hanlin";
+            };
+            name = Release;
+        };
+		E40100212F00000100000001 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 2;
+				DEVELOPMENT_TEAM = 87242QY66T;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = Extensions/ShareExtension/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 0.7.3;
+				PRODUCT_BUNDLE_IDENTIFIER = "cherryai.com.AI-Hanlin.ShareExtension";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		E40100222F00000100000001 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 2;
+				DEVELOPMENT_TEAM = 87242QY66T;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = Extensions/ShareExtension/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 0.7.3;
+				PRODUCT_BUNDLE_IDENTIFIER = "cherryai.com.AI-Hanlin.ShareExtension";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+		E40200212F00000100000001 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 2;
+				DEVELOPMENT_TEAM = 87242QY66T;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = Extensions/HanlinWidgets/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 0.7.3;
+				PRODUCT_BUNDLE_IDENTIFIER = "cherryai.com.AI-Hanlin.HanlinWidgets";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		E40200222F00000100000001 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 2;
+				DEVELOPMENT_TEAM = 87242QY66T;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = Extensions/HanlinWidgets/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 0.7.3;
+				PRODUCT_BUNDLE_IDENTIFIER = "cherryai.com.AI-Hanlin.HanlinWidgets";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -464,7 +727,33 @@
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
 		};
+		644F598FEAEE40D0902B2F4C = {isa = XCConfigurationList; buildConfigurations = (C246894E55784D3A99F8B7BF, 6C124C2AB8E74B10B4A27B4E,); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+		E40100202F00000100000001 /* Build configuration list for PBXNativeTarget "ShareExtension" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				E40100212F00000100000001 /* Debug */,
+				E40100222F00000100000001 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		E40200202F00000100000001 /* Build configuration list for PBXNativeTarget "HanlinWidgets" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				E40200212F00000100000001 /* Debug */,
+				E40200222F00000100000001 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
 /* End XCConfigurationList section */
+
+/* Begin XCLocalSwiftPackageReference section */
+		D7D5EE3D2DD58D0600B89AAD /* XCLocalSwiftPackageReference "HanlinKit" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = Packages/HanlinKit;
+		};
+/* End XCLocalSwiftPackageReference section */
 
 /* Begin XCRemoteSwiftPackageReference section */
 		D786F6AE2E63DE70004DAC20 /* XCRemoteSwiftPackageReference "LLM" */ = {
@@ -475,54 +764,6 @@
 				minimumVersion = 1.4.3;
 			};
 		};
-		D7D5EE3A2DD58CF000B89AAD /* XCRemoteSwiftPackageReference "CoreXLSX" */ = {
-			isa = XCRemoteSwiftPackageReference;
-			repositoryURL = "https://github.com/CoreOffice/CoreXLSX";
-			requirement = {
-				kind = upToNextMajorVersion;
-				minimumVersion = 0.14.2;
-			};
-		};
-		D7D5EE3D2DD58D0600B89AAD /* XCRemoteSwiftPackageReference "RichTextKit" */ = {
-			isa = XCRemoteSwiftPackageReference;
-			repositoryURL = "https://github.com/danielsaidi/RichTextKit.git";
-			requirement = {
-				kind = upToNextMajorVersion;
-				minimumVersion = 1.2.0;
-			};
-		};
-		D7D5EE402DD58D3800B89AAD /* XCRemoteSwiftPackageReference "LaTeXSwiftUI" */ = {
-			isa = XCRemoteSwiftPackageReference;
-			repositoryURL = "https://github.com/colinc86/LaTeXSwiftUI";
-			requirement = {
-				kind = upToNextMajorVersion;
-				minimumVersion = 1.0.0;
-			};
-		};
-		D7D5EE462DD58D7F00B89AAD /* XCRemoteSwiftPackageReference "ZIPFoundation" */ = {
-			isa = XCRemoteSwiftPackageReference;
-			repositoryURL = "https://github.com/weichsel/ZIPFoundation";
-			requirement = {
-				kind = upToNextMajorVersion;
-				minimumVersion = 0.9.19;
-			};
-		};
-		D7D5EE492DD590A100B89AAD /* XCRemoteSwiftPackageReference "MarkdownUI" */ = {
-			isa = XCRemoteSwiftPackageReference;
-			repositoryURL = "https://github.com/gonzalezreal/MarkdownUI.git";
-			requirement = {
-				kind = upToNextMajorVersion;
-				minimumVersion = 2.4.1;
-			};
-		};
-		D7D5EE4C2DD590C500B89AAD /* XCRemoteSwiftPackageReference "SwiftSoup" */ = {
-			isa = XCRemoteSwiftPackageReference;
-			repositoryURL = "https://github.com/scinfu/SwiftSoup.git";
-			requirement = {
-				kind = upToNextMajorVersion;
-				minimumVersion = 2.8.7;
-			};
-		};
 /* End XCRemoteSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
@@ -531,35 +772,20 @@
 			package = D786F6AE2E63DE70004DAC20 /* XCRemoteSwiftPackageReference "LLM" */;
 			productName = LLM;
 		};
-		D7D5EE3B2DD58CF000B89AAD /* CoreXLSX */ = {
+		D7D5EE3E2DD58D0600B89AAD /* HanlinKit */ = {
 			isa = XCSwiftPackageProductDependency;
-			package = D7D5EE3A2DD58CF000B89AAD /* XCRemoteSwiftPackageReference "CoreXLSX" */;
-			productName = CoreXLSX;
+			package = D7D5EE3D2DD58D0600B89AAD /* XCLocalSwiftPackageReference "HanlinKit" */;
+			productName = HanlinKit;
 		};
-		D7D5EE3E2DD58D0600B89AAD /* RichTextKit */ = {
+		E40100022F00000100000001 /* HLFoundation */ = {
 			isa = XCSwiftPackageProductDependency;
-			package = D7D5EE3D2DD58D0600B89AAD /* XCRemoteSwiftPackageReference "RichTextKit" */;
-			productName = RichTextKit;
+			package = D7D5EE3D2DD58D0600B89AAD /* XCLocalSwiftPackageReference "HanlinKit" */;
+			productName = HLFoundation;
 		};
-		D7D5EE412DD58D3800B89AAD /* LaTeXSwiftUI */ = {
+		E40200022F00000100000001 /* HLFoundation */ = {
 			isa = XCSwiftPackageProductDependency;
-			package = D7D5EE402DD58D3800B89AAD /* XCRemoteSwiftPackageReference "LaTeXSwiftUI" */;
-			productName = LaTeXSwiftUI;
-		};
-		D7D5EE472DD58D7F00B89AAD /* ZIPFoundation */ = {
-			isa = XCSwiftPackageProductDependency;
-			package = D7D5EE462DD58D7F00B89AAD /* XCRemoteSwiftPackageReference "ZIPFoundation" */;
-			productName = ZIPFoundation;
-		};
-		D7D5EE4A2DD590A100B89AAD /* MarkdownUI */ = {
-			isa = XCSwiftPackageProductDependency;
-			package = D7D5EE492DD590A100B89AAD /* XCRemoteSwiftPackageReference "MarkdownUI" */;
-			productName = MarkdownUI;
-		};
-		D7D5EE4D2DD590C500B89AAD /* SwiftSoup */ = {
-			isa = XCSwiftPackageProductDependency;
-			package = D7D5EE4C2DD590C500B89AAD /* XCRemoteSwiftPackageReference "SwiftSoup" */;
-			productName = SwiftSoup;
+			package = D7D5EE3D2DD58D0600B89AAD /* XCLocalSwiftPackageReference "HanlinKit" */;
+			productName = HLFoundation;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};

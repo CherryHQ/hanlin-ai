@@ -6,16 +6,16 @@
 //
 
 import SwiftUI
-import MarkdownUI
 import SwiftData
+import HLModels
+import HLTextKit
 
 struct KnowledgeWritingView: View {
     @Environment(\.modelContext) private var modelContext
     var knowledgeRecord: KnowledgeRecords
     var fromSheet: Bool = false
-    @Query var allApiKeys: [APIKeys]
+    @Query(filter: APIKeys.activeProviders) var allApiKeys: [APIKeys]
     @State private var message: String
-    @FocusState private var isTextFocused: Bool
         
     @ScaledMetric(relativeTo: .body) var size_30: CGFloat = 36
     @ScaledMetric(relativeTo: .body) var size_20: CGFloat = 20
@@ -59,12 +59,14 @@ struct KnowledgeWritingView: View {
     
     @State private var isViewLoaded = false
     @State private var isEditMode = true
+    @State private var editorMode: HLEditorMode = .rich
         
     @State private var isEditingTitle: Bool = false
     @State private var newKnowledgeTitle: String = ""
     
     @State private var isEmbedding = false
-    @State private var embeddingCompleted = false
+    @State private var verifiedGeneration: UUID?
+    @State private var preparingDeviceModel = false
     @State private var selectedEmbeddingModel: EmbeddingModel? = nil
     @State private var embeddingModels: [EmbeddingModel] = getEmbeddingModelList()
     @State private var visibleEmbeddingModels: [EmbeddingModel] = []
@@ -88,7 +90,6 @@ struct KnowledgeWritingView: View {
                         knowledgeRecord.content = message
                         knowledgeRecord.lastEdited = Date()
                         knowledgeRecord.isEmbedding = false
-                        embeddingCompleted = false
                         try? modelContext.save()
                     }
                 }
@@ -103,9 +104,11 @@ struct KnowledgeWritingView: View {
                         // 向量化构建按钮
                         Button(action: startEmbedding) {
                             Group {
-                                if isEmbedding {
+                                if preparingDeviceModel {
+                                    ProgressView("正在准备设备端语言模型…")
+                                } else if isEmbedding {
                                     ProgressView()
-                                } else if knowledgeRecord.isEmbedding || embeddingCompleted {
+                                } else if selectedModelIsIndexed {
                                     Label("已成功构建向量", systemImage: "checkmark.circle.fill")
                                 } else {
                                     Label("构建以允许聊天召回", systemImage: "compass.drawing")
@@ -113,14 +116,14 @@ struct KnowledgeWritingView: View {
                             }
                             .frame(maxWidth: .infinity)
                             .frame(height: 44)
-                            .foregroundColor((knowledgeRecord.isEmbedding || embeddingCompleted) ? .hlGreen : .hlBluefont)
+                            .foregroundColor((selectedModelIsIndexed) ? .hlGreen : .hlBluefont)
                         }
                         .buttonStyle(.plain)
-                        .background((knowledgeRecord.isEmbedding || embeddingCompleted)
+                        .background((selectedModelIsIndexed)
                                     ? Color.hlGreen.opacity(0.1)
                                     : Color.hlBluefont.opacity(0.1))
                         .cornerRadius(20)
-                        .disabled(isEmbedding || knowledgeRecord.isEmbedding)
+                        .disabled(isEmbedding || selectedModelIsIndexed)
                         .transition(.opacity.combined(with: .move(edge: .top)))
                         
                         // 嵌入模型滑动选择
@@ -163,33 +166,56 @@ struct KnowledgeWritingView: View {
             .animation(.spring(response: 0.5, dampingFraction: 0.7), value: isViewLoaded || !isEditMode)
         }
         .toolbar(.hidden, for: .tabBar)
+        .hanlinHandoff(.document, id: knowledgeRecord.id, title: String(localized: "打开知识文档"))
         // MARK: — 生命周期 & 导航
         .onAppear {
             estimatedTokens = estimateTokens(for: message)
             NotificationCenter.default.post(name: .hideTabBar, object: true)
             isEditMode = message.isEmpty
             isViewLoaded = isEditMode
-            embeddingCompleted = knowledgeRecord.isEmbedding
             
+            let userModel = (try? modelContext.fetch(FetchDescriptor<UserInfo>()))?.first?.chooseEmbeddingModel
+            for key in [userModel, knowledgeRecord.embeddingModelKey].compactMap({ $0 }) {
+                if let saved = selectedKnowledgeModel(key), !embeddingModels.contains(where: { $0.vectorSpaceKey == saved.vectorSpaceKey }) {
+                    embeddingModels.append(saved)
+                }
+            }
             visibleEmbeddingModels = embeddingModels.filter { model in
-                if let key = allApiKeys.first(where: { $0.company == model.company })?.key,
-                   !key.isEmpty {
+                if model.isDeviceModel { return true }
+                if let config = allApiKeys.first(where: { $0.company == model.company }),
+                   config.key?.isEmpty == false, model.matchesEmbeddingWorkspace(config.bailianEmbeddingHost) {
                     return true
                 }
                 return false
             }
-            selectedEmbeddingModel = selectedEmbeddingModel ?? visibleEmbeddingModels.first
+            selectedEmbeddingModel = selectedEmbeddingModel
+                ?? visibleEmbeddingModels.first { $0.vectorSpaceKey == knowledgeRecord.embeddingModelKey }
+                ?? visibleEmbeddingModels.first { $0.selectionKey == userModel }
+                ?? visibleEmbeddingModels.first
+        }
+        .task(id: knowledgeRecord.vectorGeneration) {
+            guard let generation = knowledgeRecord.vectorGeneration else { verifiedGeneration = nil; return }
+            let matrix = await Task.detached(priority: .utility) { try? KnowledgeVectorFile.local.load(generation) }.value
+            guard !Task.isCancelled, knowledgeRecord.vectorGeneration == generation else { return }
+            verifiedGeneration = matrix?.count == knowledgeRecord.vectorRowCount && matrix != nil ? generation : nil
         }
         .onDisappear {
             saveTask?.cancel()
             saveTask = Task {
                 try? await Task.sleep(nanoseconds: 1_000_000_000)
                 if Task.isCancelled { return }
-                knowledgeRecord.content = message
-                try? modelContext.save()
+                if knowledgeRecord.content != message {
+                    knowledgeRecord.content = message
+                    knowledgeRecord.isEmbedding = false
+                    knowledgeRecord.lastEdited = Date()
+                    try? modelContext.save()
+                }
             }
             NotificationCenter.default.post(name: .hideTabBar, object: fromSheet ? true : false)
         }
+        .alert("错误", isPresented: $showErrorAlert) {
+            Button("确定", role: .cancel) {}
+        } message: { Text(verbatim: errorMessage) }
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .principal) {
@@ -216,14 +242,25 @@ struct KnowledgeWritingView: View {
                 }
             }
             ToolbarItem(placement: .navigationBarTrailing) {
-                Button {
-                    withAnimation {
-                        isEditMode.toggle()
-                        isViewLoaded = isEditMode
+                HStack(spacing: 12) {
+                    if isEditMode {
+                        Button {
+                            editorMode = editorMode == .rich ? .source : .rich
+                        } label: {
+                            Image(systemName: editorMode == .rich ? "doc.plaintext" : "textformat")
+                                .foregroundColor(.hlBluefont)
+                        }
+                        .accessibilityLabel(editorMode == .rich ? "切换源码模式" : "切换富文本模式")
                     }
-                } label: {
-                    Text(isEditMode ? "保存" : "编辑")
-                        .foregroundColor(.hlBluefont)
+                    Button {
+                        withAnimation {
+                            isEditMode.toggle()
+                            isViewLoaded = isEditMode
+                        }
+                    } label: {
+                        Text(isEditMode ? "保存" : "编辑")
+                            .foregroundColor(.hlBluefont)
+                    }
                 }
             }
         }
@@ -300,7 +337,7 @@ struct KnowledgeWritingView: View {
                         .font(.caption)
                         .foregroundColor(.orange)
                         .transition(.opacity)
-                } else {
+                } else if !model.fromDirectory {
                     Text("免费")
                         .font(.caption)
                         .foregroundColor(.green)
@@ -318,10 +355,7 @@ struct KnowledgeWritingView: View {
     @ViewBuilder
     private func textEditorSection() -> some View {
         if isEditMode {
-            TextEditor(text: $message)
-                .focused($isTextFocused)
-                .scrollContentBackground(.hidden)
-                .padding(.bottom, 66)
+            HLEditorView(text: $message, mode: editorMode, bottomInset: 72)
                 .onChange(of: message) {
                     DispatchQueue.main.async {
                         estimatedTokens = estimateTokens(for: message)
@@ -329,7 +363,7 @@ struct KnowledgeWritingView: View {
                 }
         } else {
             ScrollView {
-                Markdown(message)
+                MarkdownLaTeXView(message)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                     .padding(.bottom, 150)
             }
@@ -732,7 +766,6 @@ struct KnowledgeWritingView: View {
                     }
                 }
                 knowledgeRecord.isEmbedding = false
-                embeddingCompleted = false
                 isOptimizing = false // 优化结束
             }
         }
@@ -869,8 +902,13 @@ struct KnowledgeWritingView: View {
         .animation(.spring(response: 0.5, dampingFraction: 0.7), value: showPhotoSourceOptions)
     }
     
+    private var selectedModelIsIndexed: Bool {
+        guard knowledgeRecord.isEmbedding, let model = selectedEmbeddingModel else { return false }
+        return knowledgeRecord.embeddingModelKey == model.vectorSpaceKey && verifiedGeneration != nil && verifiedGeneration == knowledgeRecord.vectorGeneration
+    }
+
     private func startEmbedding() {
-        guard !knowledgeRecord.isEmbedding else { return }
+        guard !isEmbedding, !selectedModelIsIndexed else { return }
         isEmbedding = true
 
         Task {
@@ -976,124 +1014,67 @@ struct KnowledgeWritingView: View {
                 }
 
                 // 针对正文超长的 chunk 进行拆分：在换行符处断开，并确保重叠部分为完整行
-                let maxChunkLength = 1000
-                let overlapMinLength = 200
-                let refinedChunks: [String] = chunks.flatMap { chunk -> [String] in
-                    if chunk.count <= maxChunkLength { return [chunk] }
-                    
-                    // 提取开头连续的标题行（只处理开头部分的标题，后续内容均视为正文）
-                    let allLines = chunk.components(separatedBy: "\n")
-                    var headerLines: [String] = []
-                    var bodyLines: [String] = []
-                    var reachedBody = false
-                    for line in allLines {
-                        let trimmed = line.trimmingCharacters(in: .whitespaces)
-                        if !reachedBody && trimmed.hasPrefix("#") {
-                            headerLines.append(line)
-                        } else {
-                            reachedBody = true
-                            bodyLines.append(line)
-                        }
-                    }
-                    let headerText = headerLines.joined(separator: "\n")
-                    
-                    // 使用累积行的方式构造子段，保证在换行处分段
-                    var segments: [String] = []
-                    var currentSegmentLines: [String] = []
-                    var currentLength = 0
-                    var idx = 0
-                    func flushSegment() {
-                        if !currentSegmentLines.isEmpty {
-                            let segmentBody = currentSegmentLines.joined(separator: "\n")
-                            let segment = headerText.isEmpty ? segmentBody : headerText + "\n" + segmentBody
-                            segments.append(segment.trimmingCharacters(in: .whitespacesAndNewlines))
-                        }
-                    }
-                    while idx < bodyLines.count {
-                        let line = bodyLines[idx]
-                        // 计算当前行长度（包含换行符）
-                        let lineLen = line.count + 1
-                        if currentLength + lineLen <= maxChunkLength {
-                            currentSegmentLines.append(line)
-                            currentLength += lineLen
-                            idx += 1
-                        } else {
-                            // 达到拆分要求，在当前换行处结束当前子段
-                            flushSegment()
-                            // 计算重叠部分：从当前段末尾向上累计足够 overlapMinLength 的完整行
-                            var overlapLines: [String] = []
-                            var overlapLength = 0
-                            for overlapLine in currentSegmentLines.reversed() {
-                                overlapLines.insert(overlapLine, at: 0)
-                                overlapLength += overlapLine.count + 1
-                                if overlapLength >= overlapMinLength { break }
-                            }
-                            currentSegmentLines = overlapLines
-                            currentLength = currentSegmentLines.reduce(0) { $0 + $1.count + 1 }
-                        }
-                    }
-                    flushSegment()
-                    return segments
-                }
+                let refinedChunks = chunks.flatMap { KnowledgeSegments.split($0) }
+                guard !refinedChunks.isEmpty else { throw URLError(.zeroByteResource) }
 
                 // 模型和 API Key 校验
                 guard let model = selectedEmbeddingModel else {
                     throw NSError(domain: "EmbeddingAPI", code: -4,
                                   userInfo: [NSLocalizedDescriptionKey: "请先选择嵌入模型"])
                 }
-                guard let apiInfo = allApiKeys.first(where: { $0.company == selectedEmbeddingModel?.company }) else {
-                    throw NSError(domain: "SummaryView", code: 404,
-                                  userInfo: [NSLocalizedDescriptionKey: "无法获取 API Key"])
+                if model.isDeviceModel {
+                    preparingDeviceModel = true
+                    defer { preparingDeviceModel = false }
+                    try await DeviceKnowledgeEmbedding.prepare(model: model.name)
                 }
+                let configuration = model.isDeviceModel ? nil : allApiKeys.first { $0.company == model.company }
 
                 // 每批最多 10 个 chunk
-                let batchSize = 10
+                let batchSize = model.isDeviceModel ? refinedChunks.count : 10
                 var embeddings: [[Float]] = []
                 for i in stride(from: 0, to: refinedChunks.count, by: batchSize) {
                     let end = min(i + batchSize, refinedChunks.count)
                     let batch = Array(refinedChunks[i..<end])
-                    let batchEmbeddings = try await generateEmbeddings(
-                        for: batch,
-                        modelName: model.name,
-                        apiKey: apiInfo.key ?? "",
-                        apiURL: model.requestURL
-                    )
+                    let batchEmbeddings = try await knowledgeVectors(for: batch, model: model, key: configuration?.key, workspaceHost: configuration?.bailianEmbeddingHost)
                     embeddings.append(contentsOf: batchEmbeddings)
                 }
 
-                // 清除旧的 chunk 并保存新的嵌入结果
-                if let oldChunks = knowledgeRecord.chunks {
-                    for chunk in oldChunks {
-                        modelContext.delete(chunk)
-                    }
-                    knowledgeRecord.chunks?.removeAll()
-                } else {
-                    knowledgeRecord.chunks = []
-                }
-                
-                // 安全检查 embeddings 和 refinedChunks 数量匹配
-                guard embeddings.count == refinedChunks.count else {
-                    print("嵌入失败：embeddings 数量 (\(embeddings.count)) 与 chunks 数量 (\(refinedChunks.count)) 不匹配")
-                    isEmbedding = false
-                    return
-                }
-                
+                try Task.checkCancellation()
+                guard knowledgeRecord.content == content, message == content, selectedEmbeddingModel?.id == model.id, embeddings.count == refinedChunks.count,
+                      let dimension = embeddings.first?.count, dimension > 0,
+                      embeddings.allSatisfy({ $0.count == dimension }) else { throw URLError(.cannotParseResponse) }
+                // Commit pending document edits first so a failed index save can roll back independently.
+                try modelContext.save()
+                let oldGeneration = knowledgeRecord.vectorGeneration
+                let generation = UUID()
+                try KnowledgeVectorFile.local.save(embeddings, id: generation)
+                let oldChunks = knowledgeRecord.chunks ?? []
+                for chunk in oldChunks { modelContext.delete(chunk) }
+                knowledgeRecord.chunks = []
+
                 for (index, chunk) in refinedChunks.enumerated() {
-                    let vector = embeddings[index]
                     let chunkModel = KnowledgeChunk(
                         text: chunk,
-                        vector: vector,
+                        vectorRow: index,
+                        vectorGeneration: generation,
                         knowledgeRecord: knowledgeRecord
                     )
                     knowledgeRecord.chunks?.append(chunkModel)
                 }
 
+                knowledgeRecord.taggedVectorRows = true
+                knowledgeRecord.vectorRowCount = embeddings.count
+                knowledgeRecord.vectorGeneration = generation
+                knowledgeRecord.embeddingModelKey = model.vectorSpaceKey
                 knowledgeRecord.isEmbedding = true
                 knowledgeRecord.lastEdited = Date()
-                try modelContext.save()
-                embeddingCompleted = true
+                do { try modelContext.save() }
+                catch { modelContext.rollback(); KnowledgeVectorFile.local.discard(generation); throw error }
+                verifiedGeneration = generation
+                if let oldGeneration { KnowledgeVectorFile.local.discard(oldGeneration) }
             } catch {
-                print("嵌入失败：\(error)")
+                errorMessage = error.localizedDescription
+                showErrorAlert = true
             }
             isEmbedding = false
         }

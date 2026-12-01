@@ -1,0 +1,36 @@
+{
+  "sourceLanguage": "zh-Hans",
+  "strings": {
+    "用${applicationName}问一下": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ask ${applicationName}"
+          }
+        }
+      }
+    },
+    "用${applicationName}运行技能": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Run a skill with ${applicationName}"
+          }
+        }
+      }
+    },
+    "${applicationName}晨报": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Get a daily brief from ${applicationName}"
+          }
+        }
+      }
+    }
+  },
+  "version": "1.0"
+}

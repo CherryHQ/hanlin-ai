@@ -6,9 +6,11 @@
 //
 
 import SwiftUI
+import HLModels
 import SwiftData
 
 struct KnowledgeListView: View {
+    @Binding var documentToOpen: UUID?
     @Environment(\.modelContext) private var modelContext
     @Query private var knowledgeRecords: [KnowledgeRecords]
     
@@ -73,6 +75,13 @@ struct KnowledgeListView: View {
                         }
                     }
                 }
+        }
+        .onChange(of: documentToOpen, initial: true) { _, id in
+            guard let id else { return }
+            if let record = knowledgeRecords.first(where: { $0.id == id }) {
+                navigationPath = [record]
+            }
+            documentToOpen = nil
         }
     }
     
@@ -214,6 +223,7 @@ struct KnowledgeListView: View {
         .padding(.vertical, 5)
         .listRowInsets(EdgeInsets())
         .listRowBackground(backgroundView(for: record))
+        .onDrag { ArtifactDrag.document(title: record.name, markdown: record.content ?? "") }
         .swipeActions(edge: .trailing, allowsFullSwipe: true) {
             Button(role: .destructive) {
                 deleteKnowledge(record)
@@ -359,6 +369,7 @@ struct KnowledgeListView: View {
                 }
             }
             
+            let vectorGeneration = record.vectorGeneration
             // 删除记录本身
             modelContext.delete(record)
             
@@ -367,6 +378,10 @@ struct KnowledgeListView: View {
                 let chatDescriptor = FetchDescriptor<ChatMessages>(predicate: nil)
                 let allMessages = try modelContext.fetch(chatDescriptor)
                 for msg in allMessages {
+                    if var version = msg.canvasVersion, version.id == record.id, version.saved {
+                        version.saved = false
+                        msg.canvasVersion = version
+                    }
                     if var cards = msg.knowledgeCard,
                        let idx = cards.firstIndex(where: { $0.id == record.id }) {
                         cards[idx].isWritten = false
@@ -387,6 +402,7 @@ struct KnowledgeListView: View {
                 
                 // 5. 持久化所有改动
                 try modelContext.save()
+                if let vectorGeneration { KnowledgeVectorFile.local.discard(vectorGeneration) }
             } catch {
                 print("Error deleting knowledge or updating messages: \(error.localizedDescription)")
             }

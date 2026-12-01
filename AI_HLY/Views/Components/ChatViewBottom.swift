@@ -7,6 +7,7 @@
 
 import SwiftUI
 import SwiftData
+import HLModels
 import UniformTypeIdentifiers
 import UIKit
 
@@ -117,7 +118,7 @@ struct InputTextField: UIViewRepresentable {
     // MARK: – Coordinator
     final class Coordinator: NSObject, UITextFieldDelegate {
 
-        let parent: InputTextField
+        var parent: InputTextField
         var lastSynced = ""
 
         init(parent: InputTextField) { self.parent = parent }
@@ -186,6 +187,7 @@ struct InputTextField: UIViewRepresentable {
     }
 
     func updateUIView(_ uiView: InnerTextField, context: Context) {
+        context.coordinator.parent = self
         // 拼音候选阶段不更新
         guard uiView.markedTextRange == nil else {
             uiView.placeholder = placeholder
@@ -204,11 +206,14 @@ struct InputTextField: UIViewRepresentable {
 
 struct ChatViewBottom: View {
     var chatRecord: ChatRecords
+    @Binding var branchCanvas: CanvasData?
     let modelTemp: [AllModels]
     let TemporaryRecord: Bool
     let respondIndex: Int
     let onSelectModel: (Int) -> Void
     let onSendUser: () -> Void
+    let onQueueFollowUp: () -> Void
+    let pendingInputCount: Int
     let onSendObserve: () -> Void
     let onCancel: () -> Void
 
@@ -217,6 +222,7 @@ struct ChatViewBottom: View {
     @Binding var needScrollToBottomButton: Bool
     @Binding var isMultiSelectMode: Bool
     @Binding var selectedMessageIDs: Set<UUID>
+    let onDeleteMessages: (Set<UUID>) -> Void
     @Binding var chatTemps: [ChatMessages]
 
     @Binding var showTemperatureSlider: Bool
@@ -246,6 +252,7 @@ struct ChatViewBottom: View {
     @Binding var ifToolUse: Bool
     @Binding var ifThink: Bool
     @Binding var ifAudio: Bool
+    @Binding var generateImage: Bool
     @Binding var ifPlanning: Bool
     @Binding var thinkingLength: Int
 
@@ -290,17 +297,17 @@ struct ChatViewBottom: View {
         VStack {
             // 只有在需要时才显示“画布”和“滚动到底部”按钮
             if (showScrollToBottomButton
-                || (chatRecord.canvas?.content.isEmpty == false))  && isMultiSelectMode == false
+                || (branchCanvas?.content.isEmpty == false))  && isMultiSelectMode == false
             {
                 HStack(spacing: 12) {
                     Spacer()
 
-                    if chatRecord.canvas?.content.isEmpty == false && selectedModelIndex >= 0 {
+                    if branchCanvas?.content.isEmpty == false && modelTemp.indices.contains(selectedModelIndex) {
                         Button(action: { showCanvas.toggle() }) {
                             HStack(spacing: 6) {
                                 Image(systemName: "pencil.and.outline")
                                     .font(.system(size: size_16, weight: .medium))
-                                Text("画布 \(chatRecord.canvas?.title ?? "")")
+                                Text("画布 \(branchCanvas?.title ?? "")")
                                     .font(.system(size: size_16, weight: .medium))
                                     .lineLimit(1)
                                     .truncationMode(.tail)
@@ -318,18 +325,17 @@ struct ChatViewBottom: View {
                         .transition(.move(edge: .bottom).combined(with: .opacity))
                         .animation(
                             .spring(response: 0.5, dampingFraction: 0.7),
-                            value: chatRecord.canvas?.content.isEmpty == false
+                            value: branchCanvas?.content.isEmpty == false
                         )
+                        .focusedSceneValue(\.openConversationCanvas, showCanvas ? nil : { showCanvas = true })
                         .sheet(isPresented: $showCanvas) {
                             AICanvasView(
                                 canvas: Binding(
-                                    get: { chatRecord.canvas ?? CanvasData() },
-                                    set: {
-                                        chatRecord.canvas = $0
-                                        try? context.save()
-                                    }
+                                    get: { branchCanvas ?? CanvasData() },
+                                    set: { branchCanvas = $0 }
                                 ),
-                                model: modelTemp[selectedModelIndex]
+                                model: modelTemp[selectedModelIndex],
+                                temporaryWorkspace: TemporaryRecord
                             )
                         }
                     }
@@ -413,19 +419,7 @@ struct ChatViewBottom: View {
         ZStack(alignment: .bottom) {
             HStack {
                 Button(action: {
-                    // 遍历 selectedMessageIDs 删除对应消息
-                    for id in selectedMessageIDs {
-                        if let index = chatTemps.firstIndex(where: { $0.id == id }) {
-                            let msg = chatTemps[index]
-                            context.delete(msg)
-                            chatTemps.remove(at: index)
-                        }
-                    }
-                    do {
-                        try context.save()
-                    } catch {
-                        print("删除多选消息失败: \(error)")
-                    }
+                    onDeleteMessages(selectedMessageIDs)
                     // 清空选中记录并退出多选模式
                     selectedMessageIDs.removeAll()
                     isMultiSelectMode = false
@@ -678,7 +672,7 @@ struct ChatViewBottom: View {
     // MARK: - 链接预览区域
     private var linkPreviewSection: some View {
         Group {
-            if !selectedURLs.isEmpty, modelTemp[selectedModelIndex].company != "LOCAL" {
+            if !selectedURLs.isEmpty, modelTemp.indices.contains(selectedModelIndex), modelTemp[selectedModelIndex].company != "LOCAL" {
                 HStack {
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack {
@@ -777,9 +771,10 @@ struct ChatViewBottom: View {
     // MARK: - 画幅控制区域
     private var imageSizeControlSection: some View {
         Group {
-            if selectedModelIndex >= 0,
+            if modelTemp.indices.contains(selectedModelIndex),
                modelTemp[selectedModelIndex].supportsImageGen,
-               ["QWEN", "MODELSCOPE", "ZHIPUAI", "HANLIN", "HANLIN_OPEN", "SILICONCLOUD", "OPENAI"].contains(modelTemp[selectedModelIndex].company) {
+               (generateImage || !modelTemp[selectedModelIndex].supportsTextGen),
+               ["OPENROUTER", "GOOGLE", "QWEN", "MODELSCOPE", "ZHIPUAI", "HANLIN", "HANLIN_OPEN", "SILICONCLOUD", "OPENAI"].contains(modelTemp[selectedModelIndex].company) {
 
                 VStack {
                     // 针对部分公司显示反向提示词输入框
@@ -791,7 +786,7 @@ struct ChatViewBottom: View {
                             .cornerRadius(20)
                     }
                     // 画幅选择按钮区域
-                    if ["QWEN", "ZHIPUAI", "OPENAI", "HANLIN", "HANLIN_OPEN", "SILICONCLOUD"].contains(modelTemp[selectedModelIndex].company) {
+                    if ["OPENROUTER", "GOOGLE", "QWEN", "ZHIPUAI", "OPENAI", "HANLIN", "HANLIN_OPEN", "SILICONCLOUD"].contains(modelTemp[selectedModelIndex].company) {
                         HStack(spacing: 6) {
                             ScrollView(.horizontal, showsIndicators: false) {
                                 HStack {
@@ -947,7 +942,7 @@ struct ChatViewBottom: View {
                         }
                         DispatchQueue.main.asyncAfter(deadline: .now() + 0.5, execute: debounceWorkItem!)
                     }
-                    .disabled(isResponding)
+
 
                     // 麦克风
                     Button(action: {
@@ -990,6 +985,7 @@ struct ChatViewBottom: View {
                     ifToolUse: $ifToolUse,
                     ifThink: $ifThink,
                     ifAudio: $ifAudio,
+                    generateImage: $generateImage,
                     ifPlanning: $ifPlanning,
                     thinkingLength: $thinkingLength,
                     showKnowledgeAlert: $showKnowledgeAlert,
@@ -1004,6 +1000,8 @@ struct ChatViewBottom: View {
                     size32: size_32,
                     size30: size_30,
                     onSendUser: onSendUser,
+                    onQueueFollowUp: onQueueFollowUp,
+                    pendingInputCount: pendingInputCount,
                     onSendObserve: onSendObserve,
                     onCancel: onCancel
                 )
@@ -1082,8 +1080,8 @@ struct ChatViewBottom: View {
                         }
                     }
                     .cornerRadius(size_20)
-                    .onReceive(NotificationCenter.default.publisher(for: .scrollToModelIndex)) { notification in
-                        if let index = notification.object as? Int {
+                    .onReceive(NotificationCenter.default.publisher(for: .scrollToModelIndex, object: chatRecord)) { notification in
+                        if let index = notification.userInfo?["index"] as? Int {
                             withAnimation(.spring(response: 0.5, dampingFraction: 0.7)) {
                                 scrollViewProxy.scrollTo(index, anchor: .center)
                             }
@@ -1330,7 +1328,7 @@ struct ChatViewBottom: View {
             }
             .transition(.opacity.combined(with: .move(edge: .bottom)))
 
-            if !modelTemp[selectedModelIndex].supportsMultimodal && modelTemp[selectedModelIndex].company != "LOCAL" {
+            if modelTemp.indices.contains(selectedModelIndex), !modelTemp[selectedModelIndex].supportsMultimodal && modelTemp[selectedModelIndex].company != "LOCAL" {
                 Text("⚠️ 当前不是视觉模型，分析图片建议使用视觉模型")
                     .font(.caption.bold())
                     .foregroundColor(TemporaryRecord ? .primary : .hlBluefont)
@@ -1340,7 +1338,7 @@ struct ChatViewBottom: View {
 
             HStack(spacing: 6) {
 
-                if modelTemp[selectedModelIndex].company != "LOCAL" {
+                if modelTemp.indices.contains(selectedModelIndex), modelTemp[selectedModelIndex].company != "LOCAL" {
 
                     Button(action: {
                         isFeedBack.toggle()
@@ -1545,6 +1543,7 @@ struct ActionButtonsView: View {
     @Binding var ifToolUse: Bool
     @Binding var ifThink: Bool
     @Binding var ifAudio: Bool
+    @Binding var generateImage: Bool
     @Binding var ifPlanning: Bool
     @Binding var thinkingLength: Int
 
@@ -1567,6 +1566,8 @@ struct ActionButtonsView: View {
 
     // 回调动作
     let onSendUser: () -> Void
+    let onQueueFollowUp: () -> Void
+    let pendingInputCount: Int
     let onSendObserve: () -> Void
     let onCancel: () -> Void
 
@@ -1578,6 +1579,34 @@ struct ActionButtonsView: View {
     @State private var showToolReminder = false
     @State private var showEmbeddingSettingSheet = false
     @State private var isEmbeddingModelError = false
+
+    private var miniMaxFlash: Bool {
+        guard let model = modelTemp[safe: selectedModelIndex] else { return false }
+        return MiniMaxModelRules(company: model.company ?? "", model: restoreBaseModelName(from: model.name ?? "")) == .flash
+    }
+
+    private var stepRules: StepModelRules? {
+        guard let model = modelTemp[safe: selectedModelIndex] else { return nil }
+        return StepModelRules(company: model.company ?? "", model: restoreBaseModelName(from: model.name ?? ""))
+    }
+
+    private var reasoningLevels: [Int] {
+        if let stepRules { return stepRules.levels }
+        return Array(0...(miniMaxFlash ? MiniMaxModelRules.efforts.count : 3))
+    }
+
+    private var showsReasoningLevels: Bool {
+        guard let model = modelTemp[safe: selectedModelIndex] else { return false }
+        let id = restoreBaseModelName(from: model.name ?? "")
+        return stepRules?.levels.isEmpty == false || miniMaxFlash || KimiModelRules(company: model.company ?? "", model: id) == .k3 ||
+            ["OPENAI", "GOOGLE", "XAI", "QWEN", "MODELSCOPE", "SILICONCLOUD", "DEEPSEEK"].contains(model.company)
+    }
+
+    private func reasoningLabel(_ level: Int) -> String {
+        if let effort = stepRules?.effort(level) { return effort }
+        if miniMaxFlash, let effort = MiniMaxModelRules.flash.effort(level) { return effort }
+        return lengthDescriptions[currentLang]?[level] ?? ""
+    }
 
     private let lengthDescriptions: [String: [Int: String]] = [
         "zh": [
@@ -1958,18 +1987,18 @@ struct ActionButtonsView: View {
                                         .font(.caption)
                                         .foregroundColor(TemporaryRecord ? .primary : .hlPurple)
                                         .transition(.opacity.combined(with: .move(edge: .leading)))
-                                        .padding(.trailing, ["OPENAI", "GOOGLE", "XAI", "QWEN", "MODELSCOPE", "SILICONCLOUD"].contains(model?.company) ? 0 : 12)
+                                        .padding(.trailing, showsReasoningLevels ? 0 : 12)
 
-                                    if ["OPENAI", "GOOGLE", "XAI", "QWEN", "MODELSCOPE", "SILICONCLOUD"].contains(model?.company) {
+                                    if showsReasoningLevels {
 
                                         Divider()
 
                                         Menu {
-                                            ForEach(0...3, id: \.self) { value in
+                                            ForEach(reasoningLevels, id: \.self) { value in
                                                 Button(action: {
                                                     thinkingLength = value
                                                 }) {
-                                                    Label(lengthDescriptions[currentLang]?[value] ?? "Unknown",
+                                                    Label(reasoningLabel(value),
                                                           systemImage: thinkingLength == value ? "checkmark.circle" : "circle")
                                                 }
                                             }
@@ -1979,7 +2008,7 @@ struct ActionButtonsView: View {
                                                     .foregroundColor(.hlPurple)
                                                     .imageScale(.small)
 
-                                                Text(lengthDescriptions[currentLang]?[thinkingLength] ?? "")
+                                                Text(reasoningLabel(thinkingLength))
                                                     .font(.caption)
                                                     .foregroundColor(TemporaryRecord ? .primary : .hlPurple)
                                                     .padding(.trailing, 12)
@@ -2052,23 +2081,28 @@ struct ActionButtonsView: View {
 
                     // 图片生成
                     if model?.supportsImageGen == true {
-                        Button { isFeedBack.toggle() } label: {
+                        let enabled = generateImage || model?.supportsTextGen == false
+                        Button {
+                            isFeedBack.toggle()
+                            if model?.supportsTextGen == true { generateImage.toggle() }
+                        } label: {
                             HStack {
                                 Image(systemName: "camera.aperture")
                                     .resizable()
                                     .scaledToFit()
                                     .scaleEffect(0.8)
                                     .frame(width: size32, height: size32)
-                                    .foregroundColor(TemporaryRecord ? .primary : .hlGreen)
+                                    .foregroundColor(enabled ? (TemporaryRecord ? .primary : .hlGreen) : .secondary)
                                     .symbolEffect(.rotate, value: isFeedBack)
                                 Text("图像生成")
                                     .font(.caption)
-                                    .foregroundColor(TemporaryRecord ? .primary : .hlGreen)
+                                    .foregroundColor(enabled ? (TemporaryRecord ? .primary : .hlGreen) : .secondary)
                                     .padding(.trailing, 12)
                             }
                         }
                         .sensoryFeedback(.impact, trigger: isFeedBack)
-                        .background(bgColorImage)
+                        .accessibilityAddTraits(enabled ? .isSelected : [])
+                        .background(enabled ? bgColorImage : .clear)
                         .cornerRadius(20)
                         .overlay(
                             RoundedRectangle(cornerRadius: 20)
@@ -2118,6 +2152,19 @@ struct ActionButtonsView: View {
             // —— 右侧状态按钮 —— //
             Group {
                 if isResponding {            // 取消
+                    if !message.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        Button(action: onSendUser) {
+                            Image(systemName: "text.badge.plus")
+                                .frame(width: size32, height: size32)
+                        }
+                        .accessibilityLabel("追加指令")
+                        .focusedSceneValue(\.sendConversationMessage, onSendUser)
+                        .contextMenu {
+                            Button("追加指令", action: onSendUser)
+                            Button("本次回复后发送", action: onQueueFollowUp)
+                        }
+                        .disabled(!selectedImages.isEmpty || !selectedDocumentURLs.isEmpty || !selectedPrompts.isEmpty)
+                    }
                     Button(action: onCancel) {
                         Image(systemName: "stop.circle.fill")
                             .resizable()
@@ -2125,6 +2172,16 @@ struct ActionButtonsView: View {
                             .foregroundColor(.hlRed)
                             .symbolEffect(.breathe, isActive: true)
                     }
+                    .overlay(alignment: .topTrailing) {
+                        if pendingInputCount > 0 {
+                            Text(verbatim: String(pendingInputCount))
+                                .font(.caption2.bold()).padding(3)
+                                .background(.regularMaterial, in: Capsule())
+                                .allowsHitTesting(false)
+                        }
+                    }
+                    .accessibilityLabel("停止回复")
+                    .focusedSceneValue(\.stopConversationResponse, onCancel)
                     .animation(.spring(response: 0.5, dampingFraction: 0.7), value: isResponding)
                 } else if !selectedImages.isEmpty
                             || !selectedDocumentURLs.isEmpty
@@ -2138,6 +2195,7 @@ struct ActionButtonsView: View {
                     }
                     .animation(.spring(response: 0.5, dampingFraction: 0.7), value: message)
                     .disabled(message.isEmpty)
+                    .focusedSceneValue(\.sendConversationMessage, message.isEmpty || model == nil ? nil : onSendUser)
                 } else {                     // 观察
                     Button(action: onSendObserve) {
                         Image(systemName: "eye.circle.fill")
@@ -2190,13 +2248,18 @@ struct ActionButtonsView: View {
         do {
             let userF = FetchDescriptor<UserInfo>()
             guard let u = try context.fetch(userF).first,
-                  let m = u.chooseEmbeddingModel, !m.isEmpty else {
+                  let model = selectedKnowledgeModel(u.chooseEmbeddingModel) else {
                 knowledgeAlertMessage = "当前没有启用向量模型，请前往“设置-模型-向量模型”中启用向量模型。"
                 isEmbeddingModelError = true
                 return false
             }
-            let kf = FetchDescriptor<KnowledgeChunk>()
-            if try context.fetch(kf).isEmpty {
+            let key = model.vectorSpaceKey
+            let allowLegacy = !model.isDeviceModel && !model.fromDirectory
+            var descriptor = FetchDescriptor<KnowledgeRecords>(predicate: #Predicate { record in
+                record.isEmbedding && (record.embeddingModelKey == key || (allowLegacy && record.embeddingModelKey == nil))
+            })
+            descriptor.fetchLimit = 1
+            if try context.fetch(descriptor).isEmpty {
                 knowledgeAlertMessage = "当前没有知识内容或知识内容没有进行向量化，请前往知识背包中添加知识内容并选择模型对其向量化。"
                 isEmbeddingModelError = false
                 return false

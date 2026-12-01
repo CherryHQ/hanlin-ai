@@ -8,12 +8,16 @@
 import SwiftUI
 import AVFoundation
 import SwiftData
+import HLFoundation
+import HLDocuments
+import HLAgent
 import UniformTypeIdentifiers
 
 // 聊天界面
 @MainActor
 struct ChatView: View {
     var chatRecord: ChatRecords
+    var workbenchTemporaryMode: Binding<Bool>?
     
     // 输入与会话状态相关
     @State private var message = ""                        // 用户输入的消息
@@ -44,6 +48,7 @@ struct ChatView: View {
     @State private var ifKnowledge = false                 // 控制是否进行知识库搜索
     @State private var ifToolUse = true                    // 控制是否进行工具使用
     @State private var ifThink = false                     // 控制是否进行深度思考
+    @State private var generateImage = false
     @State private var ifAudio = false                     // 控制是否进行语音生成
     @State private var ifPlanning = false                  // 控制是否进行规划生成
     @State private var thinkingLength: Int = 0             // 控制思维长度
@@ -72,17 +77,30 @@ struct ChatView: View {
     @State private var outPutFeedBackEnabled: Bool = true   // 是否启用输出反馈震动
 
     // 聊天数据管理相关
+    @State private var canvasOwner: ChatMessages?
+    @State private var branchTips: [ChatMessages] = []
     @State private var allMessages: [ChatMessages] = []     // 所有聊天记录
     @State private var loadedMessageCount: Int = 0          // 当前加载的消息数量
     @State private var topVisibleMessageID: UUID? = nil     // 当前顶部可见消息的ID
-    @State private var TemporaryRecord: Bool = false        // 是否为临时聊天
+    @State private var localTemporaryMode = false
+    private var TemporaryRecord: Bool {
+        get { workbenchTemporaryMode?.wrappedValue ?? localTemporaryMode }
+        nonmutating set {
+            if let workbenchTemporaryMode { workbenchTemporaryMode.wrappedValue = newValue }
+            else { localTemporaryMode = newValue }
+        }
+    }
     @State private var useSystemMessage: Bool = true        // 是否自定义系统消息
     @State private var systemMessage: String = ""           // 是否系统消息内容
     @State private var showSystemMessageSheet = false       // 打开系统消息设置
     let refreshInterval: TimeInterval = 0.3                 // 刷新间隔时间
     @State private var operationalState: String = ""        // 操作状态文本
     @State private var operationalDescription: String = ""  // 操作描述文本
+    @StateObject private var toolApproval = ToolExecutionApproval()
+    @State private var queueOwner = UUID()
+    @State private var runInputs = RunInputQueue()
     @State private var apiManager: APIManager?
+    @State private var responseTask: Task<Void, Never>?
 
     // URL解析与多选操作相关
     @State private var selectedURLs: [String] = []          // 解析出的 URL 列表
@@ -100,6 +118,7 @@ struct ChatView: View {
     @State private var showingExportOptions = false         // 是否显示导出选项菜单
     @State private var isShowingExportPicker = false        // 是否显示文件导出选择器
     @State private var exportDocument: ChatExportDocument?  // 导出文件文档
+    @State private var wordExportError: String?
     @State private var exportUTType: UTType = .plainText    // 导出文件类型（默认纯文本）
     // 用于分享的临时文件 URL
     @State private var exportFileURL: URL? = nil
@@ -144,6 +163,10 @@ struct ChatView: View {
         let feedbackEnabled = (try? context.fetch(FetchDescriptor<UserInfo>()).first?.outPutFeedBack) ?? true
         
         // 同步参数设置
+        if !TemporaryRecord {
+            do { try chatRecord.recoverInterruptedInputs() }
+            catch { HanlinLog.models.error("Could not recover queued input") }
+        }
         message = chatRecord.input ?? ""
         temperature = chatRecord.temperature
         topP = chatRecord.topP
@@ -153,8 +176,8 @@ struct ChatView: View {
         systemMessage = chatRecord.systemMessage ?? ""
         
         // 对聊天记录和模型数据排序
-        let sortedMessages = messages.sorted { $0.timestamp < $1.timestamp }
-        let firstVisibleModelIndex = modelTemp.firstIndex(where: { !$0.isHidden }) ?? 0
+        let sortedMessages = branchPath(in: messages, selected: chatRecord.activeLeafID, matching: matchedMessageID)
+        let firstVisibleModelIndex = modelTemp.firstIndex(where: { !$0.isHidden }) ?? -1
         
         // 根据匹配消息决定加载数量
         let targetCount: Int
@@ -168,6 +191,7 @@ struct ChatView: View {
         
         // 根据设备类型动态调整 ifScroll 阈值
         let threshold = UIDevice.current.userInterfaceIdiom == .phone ? 6 : 12
+        canvasOwner = sortedMessages.latestCanvasOwner
         allMessages = sortedMessages
         loadedMessageCount = min(targetCount, sortedMessages.count)
         ifScroll = (loadedMessageCount < threshold)
@@ -188,11 +212,91 @@ struct ChatView: View {
         // 延时后通知模型选择区域滚动
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
             withAnimation(.spring(response: 0.5, dampingFraction: 0.7)) {
-                NotificationCenter.default.post(name: .scrollToModelIndex, object: selectedModelIndex)
+                NotificationCenter.default.post(name: .scrollToModelIndex, object: chatRecord, userInfo: ["index": selectedModelIndex])
             }
         }
     }
     
+    private func sessionTree(_ messages: [ChatMessages]) -> SessionTree {
+        SessionTree(messages.map { .init(id: $0.id, parent: $0.parentID, root: $0.isSessionRoot, date: $0.timestamp) })
+    }
+
+    private func branchPath(in messages: [ChatMessages], selected: UUID?, matching: UUID? = nil) -> [ChatMessages] {
+        let tree = sessionTree(messages)
+        let byID = Dictionary(messages.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        if chatRecord.canvas != nil {
+            let oldLeaf = tree.selectedLeaf(saved: chatRecord.activeLeafID, matching: nil)
+            chatRecord.adoptLegacyCanvas(on: tree.path(to: oldLeaf).compactMap { byID[$0] }, branched: tree.leaves.count > 1)
+        }
+        let leaf = tree.selectedLeaf(saved: selected, matching: matching)
+        branchTips = tree.leaves.compactMap { byID[$0] }
+        chatRecord.activeLeafID = leaf
+        return tree.path(to: leaf).compactMap { byID[$0] }
+    }
+
+    private var branchCanvas: Binding<CanvasData?> {
+        let leaf = allMessages.last
+        let inherited = canvasOwner
+        return Binding(get: {
+            leaf?.canvasVersion ?? inherited?.canvasVersion ?? (leaf == nil ? chatRecord.canvas : nil)
+        }, set: { value in
+            if let leaf {
+                leaf.canvasVersion = value
+                if allMessages.last?.id == leaf.id { canvasOwner = value == nil ? allMessages.latestCanvasOwner : leaf }
+            }
+            else { chatRecord.canvas = value }
+            do { try context.save() } catch { HanlinLog.models.error("Could not save canvas edits") }
+        })
+    }
+
+    private func displayPath(_ path: [ChatMessages], count: Int) {
+        canvasOwner = path.latestCanvasOwner
+        allMessages = path
+        chatTemps = Array(path.suffix(max(20, count)))
+        loadedMessageCount = chatTemps.count
+        topVisibleMessageID = chatTemps.first?.id
+    }
+
+    private func appendToBranch(_ message: ChatMessages) {
+        message.parentID = allMessages.last?.id
+        message.isSessionRoot = message.parentID == nil
+        branchTips.removeAll { $0.id == message.parentID }
+        branchTips.append(message)
+        chatRecord.activeLeafID = message.id
+        if allMessages.isEmpty { chatRecord.adoptLegacyCanvas(on: [message], branched: false) }
+        if message.canvasVersion != nil { canvasOwner = message }
+        allMessages.append(message)
+        chatTemps.append(message)
+        loadedMessageCount = chatTemps.count
+    }
+
+    private func removeNodes(_ ids: Set<UUID>) {
+        guard !isResponding, !ids.isEmpty else { return }
+        let messages = chatRecord.messages ?? []
+        let tree = sessionTree(messages)
+        let removed = messages.filter { ids.contains($0.id) }
+        let removedByID = Dictionary(removed.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let remaining = messages.filter { !ids.contains($0.id) }
+        for message in remaining {
+            var parent = tree.parent(of: message.id)
+            var seen = Set<UUID>()
+            while let id = parent, let ancestor = removedByID[id], seen.insert(id).inserted {
+                if message.canvasVersion == nil { message.canvasVersion = ancestor.canvasVersion }
+                parent = tree.parent(of: id)
+            }
+            message.parentID = parent
+            message.isSessionRoot = parent == nil
+        }
+        let previous = allMessages.last { !ids.contains($0.id) }?.id
+        let removedIDs = removed.map(\.id)
+        for message in removed { context.delete(message) }
+        displayPath(branchPath(in: remaining, selected: previous, matching: previous), count: loadedMessageCount)
+        do {
+            try context.save()
+            for id in removedIDs { LocalModelReplay.store.remove(message: id) }
+        } catch { print("删除消息失败:", error) }
+    }
+
     private func loadMoreMessages() {
         // 每次增加10条，但不超过所有消息总数
         let newCount = min(allMessages.count, loadedMessageCount + 15)
@@ -235,11 +339,14 @@ struct ChatView: View {
                 
                 ChatViewBottom(
                     chatRecord: chatRecord,
+                    branchCanvas: branchCanvas,
                     modelTemp: modelTemp,
                     TemporaryRecord: TemporaryRecord,
                     respondIndex: respondIndex,
                     onSelectModel: selectModel,
                     onSendUser: { handleMessageSending(ifObservingMode: false) },
+                    onQueueFollowUp: { enqueueInput(afterResponse: true) },
+                    pendingInputCount: runInputs.count,
                     onSendObserve: { handleMessageSending(ifObservingMode: true) },
                     onCancel: handleCancellation,
                     selectedModelIndex: $selectedModelIndex,
@@ -247,6 +354,7 @@ struct ChatView: View {
                     needScrollToBottomButton: $needScrollToBottomButton,
                     isMultiSelectMode: $isMultiSelectMode,
                     selectedMessageIDs: $selectedMessageIDs,
+                    onDeleteMessages: removeNodes,
                     chatTemps: $chatTemps,
                     showTemperatureSlider: $showTemperatureSlider,
                     temperature: $temperature,
@@ -271,6 +379,7 @@ struct ChatView: View {
                     ifToolUse: $ifToolUse,
                     ifThink: $ifThink,
                     ifAudio: $ifAudio,
+                    generateImage: $generateImage,
                     ifPlanning: $ifPlanning,
                     thinkingLength: $thinkingLength,
                     showKnowledgeAlert: $showKnowledgeAlert,
@@ -282,16 +391,51 @@ struct ChatView: View {
                 )
             }
         }
-        .toolbar(.hidden, for: .tabBar)
+        .toolbar(workbenchTemporaryMode != nil ? .visible : .hidden, for: .tabBar)
         .background(Color(.systemBackground))
         .onAppear {
             handleOnAppear()
             NotificationCenter.default.post(name: .hideTabBar, object: true) // 隐藏 TabBar
         }
+        .sheet(item: Binding(get: { toolApproval.request }, set: { [id = toolApproval.request?.id] value in
+            if value == nil, let id { toolApproval.resolve(false, for: id) }
+        })) { request in
+            Group {
+                switch request.proposal {
+                case .browser(let page):
+                    RenderedPageSheet(page: page) { toolApproval.resolve($0, for: request.id) }
+                case .skill(let path, let script):
+                    SkillScriptApprovalSheet(path: path, script: script) { toolApproval.resolve($0, for: request.id) }
+                case .remote(let server, let endpoint, let tool, let arguments):
+                    RunToolApprovalSheet(title: "调用 MCP 工具", content: [server, endpoint, tool, arguments].joined(separator: "\n\n"),
+                                         confirmation: "允许此次调用") { toolApproval.resolve($0, for: request.id) }
+                case .write(let tool, let arguments):
+                    RunToolApprovalSheet(title: tool.approvalTitle, content: tool.preview(arguments: arguments)) {
+                        toolApproval.resolve($0, for: request.id)
+                    }
+                case .python(let code):
+                    RunToolApprovalSheet(title: "在本机运行 Python", content: code) { toolApproval.resolve($0, for: request.id) }
+                case .event(let draft):
+                    CalendarApprovalSheet(draft: draft) { toolApproval.resolve($0, for: request.id) }
+                }
+            }
+            .onDisappear { toolApproval.resolve(false, for: request.id) }
+        }
+        .onChange(of: toolApproval.request?.id) { oldID, newID in
+            syncToolApprovalNotification(oldID: oldID, newID: newID)
+        }
+        .onChange(of: isResponding) { _, responding in
+            syncBackgroundRunState(responding: responding)
+        }
         .onDisappear {
+            toolApproval.resolve(false)
             NotificationCenter.default.post(name: .hideTabBar, object: false) // 显示 TabBar
             openHistory()
             if TemporaryRecord {
+                responseTask?.cancel()
+                apiManager?.cancelCurrentRequest()
+                guard workbenchTemporaryMode == nil else { return }
+                LocalModelReplay.remove(chatRecord)
                 context.delete(chatRecord)
                 do {
                     try context.save()
@@ -353,7 +497,7 @@ struct ChatView: View {
                                         record: chatRecord
                                     )
                                     chatRecord.name = chatTitle
-                                    chatTemps.append(newMessage)
+                                    appendToBranch(newMessage)
                                     context.insert(newMessage)
                                     do {
                                         try context.save()
@@ -397,6 +541,22 @@ struct ChatView: View {
             // 右侧按钮
             ToolbarItem(placement: .navigationBarTrailing) {
                 Menu {
+                    if branchTips.count > 1 {
+                        Menu("会话分支", systemImage: "arrow.triangle.branch") {
+                            ForEach(branchTips, id: \.id) { tip in
+                                Button {
+                                    displayPath(branchPath(in: chatRecord.messages ?? [], selected: tip.id), count: 20)
+                                    selectedMessageIDs.removeAll()
+                                    openHistory()
+                                } label: {
+                                    let preview = tip.text?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                                    Label(preview.isEmpty ? tip.timestamp.formatted() : String(preview.prefix(60)),
+                                          systemImage: tip.id == chatRecord.activeLeafID ? "checkmark" : "bubble.right")
+                                }
+                            }
+                        }
+                        .disabled(isResponding)
+                    }
                     // ------ 调整参数 ------
                     Menu("调整模型参数", systemImage: "slider.horizontal.3"){
                         Button(action: {
@@ -489,6 +649,7 @@ struct ChatView: View {
                     print("写入临时文件失败：\(error)")
                 }
             }
+            Button("Word 文档 (.docx)（文本）", action: exportWordTranscript)
             Button("JSON文件 (.json)（文本）") {
                 exportUTType = UTType.json
                 let exportText = generateExportText(for: .json, includeImages: false)
@@ -517,8 +678,12 @@ struct ChatView: View {
             }
             Button("取消", role: .cancel) { }
         }
+        .alert("文档导出失败", isPresented: Binding(get: { wordExportError != nil }, set: { if !$0 { wordExportError = nil } })) {
+            Button("确定") { wordExportError = nil }
+        } message: { Text(wordExportError ?? "") }
         .sheet(isPresented: $showShareSheet, onDismiss: {
             // 分享结束后清除临时文件 URL
+            if let url = exportFileURL, url.pathExtension == "docx" { try? FileManager.default.removeItem(at: url) }
             exportFileURL = nil
         }) {
             if let fileURL = exportFileURL {
@@ -591,11 +756,15 @@ struct ChatView: View {
             Text("请提供 JSON 文件，格式要求与本软件导出的 JSON 文件格式一致，本软件采用 OpenAI 的请求 JSON 格式，包括文本对话和含图片的多模态对话，图片使用 base64 数据。")
                     .multilineTextAlignment(.leading)
         }
+        .modifier(ChatAttachmentDrop(text: $message, images: $selectedImages, documents: $selectedDocumentURLs,
+                                     acceptsImages: modelTemp.indices.contains(selectedModelIndex) && modelTemp[selectedModelIndex].company != "LOCAL"))
+        .hanlinHandoff(.chat, id: TemporaryRecord ? nil : chatRecord.id, title: String(localized: "继续聊天"))
         .tint(TemporaryRecord ? .primary : nil)
     }
     /// 用于触发滚动的状态集合
     private struct ScrollTriggerState: Equatable {
         var lastID: UUID?
+        var lastUpdated: Date?
         var ifSearch: Bool
         var ifKnowledge: Bool
         var selectedURLsIsEmpty: Bool
@@ -612,6 +781,7 @@ struct ChatView: View {
     private var scrollTriggerState: ScrollTriggerState {
         ScrollTriggerState(
             lastID: chatTemps.last?.id,
+            lastUpdated: chatTemps.last?.timestamp,
             ifSearch: ifSearch,
             ifKnowledge: ifKnowledge,
             selectedURLsIsEmpty: selectedURLs.isEmpty,
@@ -621,8 +791,8 @@ struct ChatView: View {
             showPhotoSourceOptions: showPhotoSourceOptions,
             isInputActive: isInputActive,
             showModelSuggestions: showModelSuggestions,
-            showVisualSuggestion: selectedModelIndex >= 0 && !modelTemp[selectedModelIndex].supportsMultimodal && modelTemp[selectedModelIndex].company != "LOCAL",
-            showImageSize: selectedModelIndex >= 0 && modelTemp[selectedModelIndex].supportsImageGen
+            showVisualSuggestion: modelTemp.indices.contains(selectedModelIndex) && !modelTemp[selectedModelIndex].supportsMultimodal && modelTemp[selectedModelIndex].company != "LOCAL",
+            showImageSize: modelTemp.indices.contains(selectedModelIndex) && modelTemp[selectedModelIndex].supportsImageGen
         )
     }
 
@@ -809,6 +979,7 @@ struct ChatView: View {
             images: msg.imageArray,
             imagesText: msg.images_text,
             reasoning: msg.reasoning?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "",
+            modelUsageData: groupIndices.first.flatMap { chatTemps[$0].modelUsageData },
             reasoningTime: msg.reasoningTime,
             isReasoningExpanded: reasoningExpandedBinding,
             toolContent: msg.toolContent?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "",
@@ -829,7 +1000,7 @@ struct ChatView: View {
             audioAssets: msg.audioAssets,
             isVoiceExpanded: audioExpandedBinding,
             showCanvas: msg.showCanvas ?? false,
-            canvas: chatRecord.canvas,
+            canvas: msg.canvasVersion,
             role: msg.role ?? "system",
             model: msg.modelDisplayName ?? "Unknown",
             modelCompany: modelTemp.first(where: { $0.name == msg.modelName })?.company ?? "UNKNOWN",
@@ -843,22 +1014,7 @@ struct ChatView: View {
             operationalDescription: operationalDescription,
             onRetry: (msg.role == "assistant" || msg.role == "error") ? { retryRequest(for: msg) } : nil,
             onDelete: {
-                // 如果是助手组消息，删除整组，否则删除单条
-                if msg.role == "assistant" {
-                    for gid in groupIDs {
-                        if let i = chatTemps.firstIndex(where: { $0.id == gid }) {
-                            context.delete(chatTemps[i])
-                            chatTemps.remove(at: i)
-                        }
-                    }
-                    do { try context.save() } catch { print("删除组消息失败:", error) }
-                } else {
-                    if let i = chatTemps.firstIndex(where: { $0.id == msg.id }) {
-                        context.delete(chatTemps[i])
-                        do { try context.save() } catch { print("删除消息失败:", error) }
-                        chatTemps.remove(at: i)
-                    }
-                }
+                removeNodes(msg.role == "assistant" ? Set(groupIDs) : [msg.id])
             }
         )
         
@@ -920,6 +1076,7 @@ struct ChatView: View {
     }
     
     private func openHistory() {
+        guard chatRecord.modelContext != nil, !chatRecord.isDeleted else { return }
         // 如果输入框有草稿内容，则优先保存草稿
         if !message.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             chatRecord.infoDescription = "[草稿] \(message)"
@@ -985,7 +1142,7 @@ struct ChatView: View {
             record: chatRecord
         )
         
-        chatTemps.append(welcomeMessage)
+        appendToBranch(welcomeMessage)
         context.insert(welcomeMessage)
         do {
             try context.save()
@@ -996,10 +1153,17 @@ struct ChatView: View {
     
     // 删除聊天记录
     private func deleteChatMessages() {
+        chatRecord.canvas = branchCanvas.wrappedValue
         chatTemps.removeAll()
+        canvasOwner = nil
+        allMessages.removeAll()
+        branchTips.removeAll()
+        chatRecord.activeLeafID = nil
+        loadedMessageCount = 0
         
         if let messages = chatRecord.messages {
             for message in messages {
+                LocalModelReplay.remove(message)
                 context.delete(message)
             }
         }
@@ -1050,9 +1214,54 @@ struct ChatView: View {
         }
     }
     
+    private func enqueueInput(afterResponse: Bool) {
+        var next = runInputs
+        guard selectedImages.isEmpty, selectedDocumentURLs.isEmpty, selectedPrompts.isEmpty,
+              next.append(message, afterResponse: afterResponse) else { return }
+        if !TemporaryRecord {
+            let previous = chatRecord.queuedDraftData
+            let draft = chatRecord.input
+            do {
+                try chatRecord.checkpointInputs(next.pendingTexts, owner: queueOwner)
+                chatRecord.input = ""
+                try context.save()
+            } catch {
+                chatRecord.queuedDraftData = previous
+                chatRecord.input = draft
+                HanlinLog.models.error("Could not save queued input")
+                return
+            }
+        }
+        runInputs = next
+        message = ""
+    }
+
+    private func saveInputProgress() {
+        guard !TemporaryRecord else { return }
+        do {
+            try chatRecord.checkpointInputs(runInputs.pendingTexts, owner: queueOwner)
+            try context.save()
+        } catch { HanlinLog.models.error("Could not update queued input") }
+    }
+
+    private func recoverPendingInput() {
+        guard runInputs.count > 0 else { return }
+        message = runInputs.restore(draft: message)
+        chatRecord.input = message
+        saveInputProgress()
+    }
+
     // 处理消息发送
-    private func handleMessageSending(ifObservingMode: Bool) {
+    private func handleMessageSending(ifObservingMode: Bool, queuedText: String? = nil) {
+        if isResponding {
+            if !ifObservingMode { enqueueInput(afterResponse: false) }
+            return
+        }
+        guard modelTemp.indices.contains(selectedModelIndex), !modelTemp[selectedModelIndex].isHidden else { return }
         
+        if !ifObservingMode, !isRetry, queuedText == nil, message.isEmpty,
+           selectedImages.isEmpty, selectedDocumentURLs.isEmpty, selectedPrompts.isEmpty { return }
+
         isFeedBack.toggle()
         var userMessage: ChatMessages?
         var isSearch: Bool = false
@@ -1066,30 +1275,33 @@ struct ChatView: View {
                 // 新消息建立
                 userMessage = ChatMessages(
                     role: "user",
-                    text: message,
-                    images: selectedImages,
+                    text: queuedText ?? message,
+                    images: queuedText == nil ? selectedImages : [],
                     reasoning: "",
-                    documents: selectedDocumentURLs.map { $0.absoluteString },
+                    documents: queuedText == nil ? selectedDocumentURLs.map { $0.absoluteString } : nil,
                     modelName: modelTemp[selectedModelIndex].name,
                     modelDisplayName: modelTemp[selectedModelIndex].displayName,
                     timestamp: Date(),
                     record: chatRecord
                 )
-                if !selectedPrompts.isEmpty {
+                if queuedText == nil, !selectedPrompts.isEmpty {
                     let promptCards = selectedPrompts.map { PromptCard(name: $0.name ?? "无名称", content: $0.content ?? "无内容") }
                     userMessage?.promptUse = promptCards
                 }
                 // 写入用户发送的信息
                 if let userMessage = userMessage, !isObserving, !isRetry {
-                    chatTemps.append(userMessage)
+                    appendToBranch(userMessage)
                     context.insert(userMessage)
+                    if queuedText != nil { saveInputProgress() }
                     // 异步自动命名（不阻塞主对话）
                     autoGenerateTitleIfNeeded()
                 }
-                message = ""
-                selectedImages.removeAll()
-                selectedDocumentURLs = []
-                isInputActive = false
+                if queuedText == nil {
+                    message = ""
+                    selectedImages.removeAll()
+                    selectedDocumentURLs = []
+                    isInputActive = false
+                }
             }
         } else {
             message = ""
@@ -1106,10 +1318,11 @@ struct ChatView: View {
         // 传输数据准备
         var maxMessage = maxMessagesNum
         if maxMessage < 0 {
-            maxMessage = 999
+            maxMessage = allMessages.count
         }
-        let messagesToSend = chatTemps.suffix(maxMessage).map { chat in
+        let messagesToSend = allMessages.suffix(maxMessage).map { chat in
             RequestMessage(
+                messageID: chat.id, compactionNode: chat.compactionNode, toolText: chat.toolContent,
                 role: chat.role ?? "system",
                 text: chat.text ?? "",
                 images: chat.imageArray.isEmpty ? nil : chat.imageArray,
@@ -1123,6 +1336,7 @@ struct ChatView: View {
             )
         }
         
+        let requestCanvas = branchCanvas.wrappedValue ?? CanvasData()
         let thisGroupID = UUID()
         // 创建助手消息占位符，并保存引用以便后续高效更新
         let assistantPlaceholder = ChatMessages(
@@ -1137,12 +1351,16 @@ struct ChatView: View {
             timestamp: Date(),
             record: chatRecord
         )
-        chatTemps.append(assistantPlaceholder)
+        appendToBranch(assistantPlaceholder)
         var assistantMessage = assistantPlaceholder  // 保存引用，避免反复查找
         let groupBeginMessage = assistantPlaceholder
         
         // 进行API请求
-        self.apiManager = APIManager(context: context)
+        let manager = APIManager(context: context, temporaryWorkspace: TemporaryRecord, memorySourceID: chatRecord.id, visibleBrowser: true, takeSteering: {
+            guard !Task.isCancelled else { return [] }
+            return runInputs.claimSteering()
+        }) { proposal in await toolApproval.ask(proposal) }
+        self.apiManager = manager
         
         let currentLanguage = Locale.preferredLanguages.first ?? "zh-Hans"
         
@@ -1150,9 +1368,10 @@ struct ChatView: View {
         var reasoningEnd: Date?   = nil
         var reasoningTotal: Double? = nil
         
-        Task {
+        responseTask = Task {
             do {
-                let stream: AsyncThrowingStream<StreamData, Swift.Error> = try await apiManager!.sendStreamRequest(
+                try Task.checkCancellation()
+                let stream: AsyncThrowingStream<StreamData, Swift.Error> = try await manager.sendStreamRequest(
                     messages: messagesToSend,
                     modelName: modelTemp[selectedModelIndex].name ?? "Unknown",
                     groupID: thisGroupID,
@@ -1167,19 +1386,33 @@ struct ChatView: View {
                     temperature: temperature,
                     topP: topP,
                     maxTokens: maxTokens,
-                    canvasData: chatRecord.canvas ?? CanvasData(),
-                    selectedURLs: selectedURLs,
-                    selectedPromptsContent: selectedPrompts.compactMap { $0.content },
+                    canvasData: requestCanvas,
+                    selectedURLs: queuedText == nil ? selectedURLs : [],
+                    selectedPromptsContent: queuedText == nil ? selectedPrompts.compactMap { $0.content } : [],
                     systemMessage: useSystemMessage ? "Default" : systemMessage,
+                    generateImage: generateImage,
                     selectedImageSize: selectedImageSize,
                     imageReversePrompt: imageReversePrompt
                 )
                 
                 // 接受流式数据
+                var responseFailed = false
                 for try await data in stream {
                     await MainActor.run {
-                        if isCancelled { return }
+                        if Task.isCancelled || isCancelled { return }
                         
+                        if let node = data.compaction, !TemporaryRecord,
+                           let anchor = chatRecord.messages?.first(where: { $0.id == node.firstKeptID }) {
+                            do {
+                                anchor.compactionNode = try PropertyListEncoder().encode(node)
+                                try context.save()
+                            } catch {
+                                HanlinLog.models.error("Could not persist conversation summary")
+                            }
+                        }
+                        if let usage = data.usage {
+                            groupBeginMessage.modelUsageByRound[usage.round] = usage.counters
+                        }
                         var updated = false
                         
                         // 普通回复文本
@@ -1285,9 +1518,16 @@ struct ChatView: View {
                                 record: chatRecord
                             )
                             if let assistantIndex = chatTemps.lastIndex(where: { $0.role == "assistant" }) {
+                                let assistant = chatTemps[assistantIndex]
+                                searchMessage.parentID = assistant.parentID
+                                searchMessage.isSessionRoot = assistant.isSessionRoot
+                                assistant.parentID = searchMessage.id
+                                assistant.isSessionRoot = false
+                                allMessages.insert(searchMessage, at: allMessages.count - chatTemps.count + assistantIndex)
                                 chatTemps.insert(searchMessage, at: assistantIndex)
+                                loadedMessageCount = chatTemps.count
                             } else {
-                                chatTemps.append(searchMessage)
+                                appendToBranch(searchMessage)
                             }
                             isSearch = true
                             updated = true
@@ -1338,12 +1578,13 @@ struct ChatView: View {
                         // 画布信息
                         if let canvasInfo = data.canvas_info {
                             do {
-                                // 调用保存接口，将未保存的 canvasInfo 持久化到 chatRecord
+                                // 画布版本属于产生它的助手消息。
                                 _ = try CanvasServices.saveCanvas(
                                     canvasInfo,
-                                    to: chatRecord,
+                                    to: assistantMessage,
                                     in: context
                                 )
+                                canvasOwner = assistantMessage
                                 assistantMessage.showCanvas = true
                                 updated = true
                             } catch {
@@ -1395,7 +1636,6 @@ struct ChatView: View {
                         if updated {
                             let currentTime = Date()
                             if currentTime.timeIntervalSince(lastUpdateTime) > refreshInterval {
-                                assistantMessage.id = UUID()
                                 assistantMessage.timestamp = currentTime
 //                                if outPutFeedBackEnabled { isOutPut.toggle() }
                                 lastUpdateTime = currentTime
@@ -1444,9 +1684,29 @@ struct ChatView: View {
                             }
                         }
                         
+                        if let replay = data.modelReplay {
+                            do {
+                                try LocalModelReplay.store.save(replay, message: assistantMessage.id,
+                                    text: assistantMessage.text ?? "", toolText: assistantMessage.toolContent)
+                            } catch {
+                                // The visible conversation remains available if device storage is full or locked.
+                                HanlinLog.models.error("Could not save local provider history")
+                            }
+                        }
+
                         if let split = data.splitMarkers {
                             assistantMessage.reasoning = assistantMessage.reasoning?.trimmingCharacters(in: .whitespacesAndNewlines)
                             context.insert(assistantMessage)
+                            if let steering = data.steering {
+                                for entry in steering {
+                                    let user = ChatMessages(role: "user", text: entry.text, modelName: split.modelName,
+                                                            modelDisplayName: split.modelDisplayName, record: chatRecord)
+                                    appendToBranch(user)
+                                    context.insert(user)
+                                }
+                                runInputs.acknowledge(steering)
+                                if !steering.isEmpty { saveInputProgress() }
+                            }
                             // 创建助手消息占位符，并保存引用以便后续高效更新
                             let newPlaceholder = ChatMessages(
                                 role: "assistant",
@@ -1460,12 +1720,13 @@ struct ChatView: View {
                                 timestamp: Date(),
                                 record: chatRecord
                             )
-                            chatTemps.append(newPlaceholder)
+                            appendToBranch(newPlaceholder)
                             assistantMessage = newPlaceholder
                         }
                         
                         // 异常提醒
                         if let error = data.errorInfo, !error.isEmpty {
+                            responseFailed = true
                             var errorMessage = ""
                             if error == "length" {
                                 errorMessage = currentLanguage.hasPrefix("zh") ? "⚠️ 输出长度到达模型最大输出长度！可在右上角模型参数中重新设置输出长度。" : "⚠️ The output length has reached the model's maximum output length! You can reset the output length in the model parameters at the top right corner."
@@ -1487,7 +1748,7 @@ struct ChatView: View {
                                     record: chatRecord
                                 )
                                 
-                                chatTemps.append(infoMessage)
+                                appendToBranch(infoMessage)
                             }
                         }
                     }
@@ -1495,15 +1756,18 @@ struct ChatView: View {
                 
                 // 流结束后的处理必须在主线程执行
                 await MainActor.run {
+                    guard !Task.isCancelled else { return }
+                    self.apiManager = nil
                     isObserving = false
                     isResponding = false
                     respondIndex = 0
                     
-                    // 最终判断：仅当助手消息既没有文本又没有图片时，视为请求异常
+                    // 纯音频和纯图像回复同样是可保存的生成结果。
                     if chatTemps.firstIndex(where: { $0 === assistantMessage }) != nil {
                         let textContent = assistantMessage.text?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
                         let reasoningContent = assistantMessage.reasoning?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-                        if textContent.isEmpty && reasoningContent.isEmpty && assistantMessage.imageArray.isEmpty {
+                        if textContent.isEmpty && reasoningContent.isEmpty && assistantMessage.imageArray.isEmpty &&
+                            assistantMessage.audioAssets?.isEmpty != false {
                             operationalState = ""
                             operationalDescription = ""
                             assistantMessage.text = currentLanguage.hasPrefix("zh") ? "⚠️ 生成内容为空，请重新尝试！" : "⚠️ Generated content is empty, please try again!"
@@ -1549,11 +1813,15 @@ struct ChatView: View {
                                         chatRecord.infoDescription = "[图像]"
                                         chatRecord.lastEdited = assistantMessage.timestamp
                                     }
+                                } else if assistantMessage.audioAssets?.isEmpty == false {
+                                    chatRecord.infoDescription = String(localized: "[语音]")
+                                    chatRecord.lastEdited = assistantMessage.timestamp
                                 }
                                 
                                 try context.save()
                                 
                             } catch {
+                                responseFailed = true
                                 let syncErrorText: String
                                 if currentLanguage.hasPrefix("zh") {
                                     syncErrorText = "⚠️ 数据同步失败: \(error.localizedDescription)，本轮问答不会被同步。"
@@ -1567,18 +1835,31 @@ struct ChatView: View {
                                     timestamp: Date(),
                                     record: chatRecord
                                 )
-                                chatTemps.append(errorMessageShow)
+                                appendToBranch(errorMessageShow)
                                 operationalState = ""
                                 operationalDescription = ""
                             }
                         }
+                    }
+                    if !responseFailed, assistantMessage.role != "error", modelTemp.indices.contains(selectedModelIndex),
+                       modelTemp[selectedModelIndex].name == groupBeginMessage.modelName,
+                       !modelTemp[selectedModelIndex].isHidden, let next = runInputs.popNext() {
+                        handleMessageSending(ifObservingMode: false, queuedText: next.text)
+                    } else {
+                        recoverPendingInput()
                     }
                 }
                 
             } catch {
                 // 响应异常处理
                 await MainActor.run {
-                    if let index = chatTemps.lastIndex(where: { $0.role == "assistant" }),
+                    guard !Task.isCancelled else { return }
+                    recoverPendingInput()
+                    self.apiManager = nil
+                    isResponding = false
+                    isObserving = false
+                    respondIndex = 0
+                    if let index = chatTemps.firstIndex(where: { $0 === assistantMessage }),
                        index < chatTemps.count {
                         operationalState = ""
                         operationalDescription = ""
@@ -1591,8 +1872,6 @@ struct ChatView: View {
                         chatTemps[index].text = responseErrorText
                         chatTemps[index].role = "error"
                         chatTemps[index].modelDisplayName = "system"
-                        isResponding = false
-                        respondIndex = 0
                     }
                 }
             }
@@ -1601,11 +1880,15 @@ struct ChatView: View {
     
     // 打断操作
     private func handleCancellation() {
+        recoverPendingInput()
         
         isFeedBack.toggle()
         isCancelled = true
         
+        responseTask?.cancel()
+        responseTask = nil
         apiManager?.cancelCurrentRequest()
+        toolApproval.resolve(false)
         
         isObserving = false
         isResponding = false
@@ -1629,7 +1912,7 @@ struct ChatView: View {
             record: chatRecord
         )
         
-        chatTemps.append(infoMessage)
+        appendToBranch(infoMessage)
         context.insert(infoMessage)
         
         if isRetry {
@@ -1642,54 +1925,17 @@ struct ChatView: View {
     
     // 重新请求
     private func retryRequest(for message: ChatMessages) {
-        // 1. 获取 record.messages 和 chatTemps 中的索引
-        guard let recordMsgs = chatRecord.messages,
-              let startIndex = recordMsgs.lastIndex(where: { $0.id == message.id }),
-              let tempIndex  = chatTemps.lastIndex(where:     { $0.id == message.id })
-        else { return }
-
-        let targetGroupID = message.groupID
-
-        // 2. 向前回溯，寻找连续的 assistant 同组消息的起点
-        var deleteStartIndex = startIndex
-        var backIdx = startIndex - 1
-        while backIdx >= 0 {
-            let prev = recordMsgs[backIdx]
-            if prev.role == "assistant" && prev.groupID == targetGroupID {
-                deleteStartIndex = backIdx
-                backIdx -= 1
-            } else {
-                break
-            }
+        guard modelTemp.indices.contains(selectedModelIndex), !modelTemp[selectedModelIndex].isHidden else { return }
+        guard !isResponding, var start = allMessages.firstIndex(where: { $0.id == message.id }) else { return }
+        // A tool round can span several assistant and search rows.
+        while start > 0 {
+            let previous = allMessages[start - 1]
+            if previous.role == "search" || (previous.role == "assistant" && previous.groupID == message.groupID) {
+                start -= 1
+            } else { break }
         }
-
-        // 3. 删除 record 中从 deleteStartIndex 到末尾的所有消息
-        for idx in deleteStartIndex..<recordMsgs.count {
-            context.delete(recordMsgs[idx])
-        }
-        do {
-            try context.save()
-        } catch {
-            print("删除消息失败: \(error)")
-            return
-        }
-
-        // 4. 在 chatTemps 数组中，同样向前回溯再删除
-        var tempDeleteStart = tempIndex
-        var tempBack = tempIndex - 1
-        while tempBack >= 0 {
-            guard let prevTemp = chatTemps[safe: tempBack] else { break }
-            if prevTemp.role == "assistant" && prevTemp.groupID == targetGroupID {
-                tempDeleteStart = tempBack
-                tempBack -= 1
-            } else {
-                break
-            }
-        }
-        // 从 tempDeleteStart 到末尾一起移除
-        chatTemps.removeSubrange(tempDeleteStart...)
-
-        // 5. 标记重试并重新发送
+        // The previous leaf remains a selectable branch with its original provider replay.
+        displayPath(Array(allMessages.prefix(start)), count: loadedMessageCount)
         isRetry = true
         handleMessageSending(ifObservingMode: isObserving)
         isRetry = false
@@ -1705,6 +1951,7 @@ struct ChatView: View {
             return
         }
         
+        generateImage = false
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [self] in
             // 安全检查索引边界
             guard selectedModelIndex >= 0,
@@ -1730,9 +1977,31 @@ struct ChatView: View {
         }
         
         // 发布通知，附带选中的模型索引，触发滚动到对应位置
-        NotificationCenter.default.post(name: .scrollToModelIndex, object: index)
+        NotificationCenter.default.post(name: .scrollToModelIndex, object: chatRecord, userInfo: ["index": index])
     }
     
+    private func exportWordTranscript() {
+        let messages = allMessages.compactMap { message -> (speaker: String, text: String)? in
+            guard message.role == "user" || message.role == "assistant" else { return nil }
+            let speaker = message.role == "user" ? String(localized: "用户") : message.modelDisplayName ?? "Assistant"
+            return (speaker, message.text ?? "")
+        }
+        let title = chatTitle
+        Task {
+            do {
+                exportFileURL = try await Task.detached {
+                    let data = try WordDocument.transcript(title: title, messages: messages)
+                    let url = FileManager.default.temporaryDirectory.appendingPathComponent("ChatExport-" + UUID().uuidString + ".docx")
+                    try data.write(to: url, options: [.atomic, .completeFileProtection])
+                    return url
+                }.value
+                showShareSheet = true
+            } catch {
+                wordExportError = error.localizedDescription
+            }
+        }
+    }
+
     /// 生成导出文本，仅保留 role == "user" 和 "assistant" 的消息
     /// - Parameters:
     ///   - format: 导出格式，目前支持 .txt 和 .json
@@ -1857,7 +2126,7 @@ struct ChatView: View {
                 timestamp: Date(),
                 record: chatRecord
             )
-            chatTemps.append(newMessage)
+            appendToBranch(newMessage)
             context.insert(newMessage)
         }
         // 更新会话预览信息
@@ -1887,7 +2156,7 @@ struct ChatView: View {
                 timestamp: Date(),
                 record: chatRecord
             )
-            chatTemps.append(newMessage)
+            appendToBranch(newMessage)
             context.insert(newMessage)
         }
         // 同步预览信息
@@ -1899,6 +2168,47 @@ struct ChatView: View {
             try context.save()
         } catch {
             print("导入聊天记录保存失败: \(error)")
+        }
+    }
+
+    private func syncToolApprovalNotification(oldID: UUID?, newID: UUID?) {
+        if let oldID {
+            ApprovalNotificationCenter.shared.unregisterResolver(for: oldID)
+        }
+        guard let newID, let req = toolApproval.request, req.proposal.supportsBackgroundApproval else { return }
+        ApprovalNotificationCenter.shared.registerResolver(for: newID) { approved in
+            toolApproval.resolve(approved, for: newID)
+        }
+        ApprovalNotificationCenter.shared.postIfBackgrounded(
+            requestID: newID,
+            title: req.proposal.notificationTitle,
+            summary: req.proposal.notificationSummary
+        )
+        #if canImport(ActivityKit)
+        RunActivityManager.shared.update(
+            runID: chatRecord.id ?? queueOwner,
+            status: req.proposal.notificationTitle,
+            progress: 0.6,
+            awaitingApproval: true
+        )
+        #endif
+    }
+
+    private func syncBackgroundRunState(responding: Bool) {
+        let runID = chatRecord.id ?? queueOwner
+        let title = chatRecord.name?.isEmpty == false ? (chatRecord.name ?? String(localized: "翰林任务")) : String(localized: "翰林任务")
+        if responding {
+            BackgroundRunManager.shared.begin(runID: runID, title: title) {
+                responseTask?.cancel()
+            }
+            #if canImport(ActivityKit)
+            RunActivityManager.shared.start(runID: runID, title: title)
+            #endif
+        } else {
+            BackgroundRunManager.shared.end(runID: runID)
+            #if canImport(ActivityKit)
+            RunActivityManager.shared.end(runID: runID)
+            #endif
         }
     }
     

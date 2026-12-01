@@ -8,6 +8,7 @@
 import SwiftUI
 import Speech
 import AVFoundation
+import HLLocal
 import Combine
 
 // MARK: - 语音输入界面
@@ -320,12 +321,11 @@ class SpeechRecognizer: NSObject, ObservableObject, SFSpeechRecognizerDelegate {
             print("设置音频会话失败：\(error.localizedDescription)")
         }
         
-        // 创建识别请求
-        recognitionRequest = SFSpeechAudioBufferRecognitionRequest()
+        // 创建识别请求（支持时优先端侧离线识别）
+        recognitionRequest = OfflineSpeechService.makeAudioBufferRequest(preferOnDevice: LocalTextOptimizer.preferOnDevice)
         guard let recognitionRequest = recognitionRequest else {
             fatalError("无法创建 SFSpeechAudioBufferRecognitionRequest 对象")
         }
-        recognitionRequest.shouldReportPartialResults = true
         
         // 安装 tap 获取音频数据，并写入录音文件
         let inputNode = audioEngine.inputNode

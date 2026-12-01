@@ -6,7 +6,10 @@
 //
 
 import SwiftUI
-import MarkdownUI
+import HLModels
+import HLDocuments
+import HLRuntime
+import HLTextModel
 import PhotosUI
 import Combine
 import UniformTypeIdentifiers
@@ -16,8 +19,6 @@ import SwiftData
 import QuickLook
 import MapKit
 import WebKit
-import RichTextKit
-import LaTeXSwiftUI
 import AVFoundation
 
 
@@ -76,6 +77,7 @@ struct ChatBubbleView: View {
     let images: [UIImage]?         // 图片数组
     let imagesText: String?
     let reasoning: String          // 推理内容
+    let modelUsageData: Data?
     let reasoningTime: String?     // 推理时间
     @Binding var isReasoningExpanded: Bool // 推理文本折叠状态
     let toolContent: String        // 工具消息
@@ -112,7 +114,6 @@ struct ChatBubbleView: View {
     let onDelete: (() -> Void)?    // 新增：删除回调
     let screenHeight = UIScreen.main.bounds.height
     
-    @StateObject var context = RichTextContext() // 富文本
     
     @State private var isResourcesExpanded: Bool = false  // 资源文本折叠状态
     @State private var isTranslateExpanded: Bool = false  // 翻译文本折叠状态
@@ -416,7 +417,7 @@ struct ChatBubbleView: View {
     // MARK: 文本 & 各类工具输出
     @ViewBuilder
     private func assistantTextSection() -> some View {
-        if !text.isEmpty || !reasoning.isEmpty || !toolContent.isEmpty {
+        if !text.isEmpty || !reasoning.isEmpty || !toolContent.isEmpty || (showCanvas && canvas != nil) {
             VStack(alignment: .leading, spacing: 6) {
                 if showCanvas, canvas?.content.isEmpty == false {
                     canvasBubble(for: canvas)
@@ -561,36 +562,45 @@ struct ChatBubbleView: View {
     @State private var codeIsCopied = false
     @State private var triggerPythonCopyFeedback = false
     
-    // MARK: 画布块
+    @State private var showsCanvasVersion = false
+
     @ViewBuilder
     private func canvasBubble(for canvas: CanvasData?) -> some View {
-        if let canvas = canvas {
-            HStack(spacing: 6) {
-                Image(systemName: "pencil.and.outline")
-                    .font(.system(size: size_20, weight: .medium))
-                
-                VStack(alignment: .leading, spacing: 2) {
+        if let canvas {
+            Button {
+                showsCanvasVersion = true
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "pencil.and.outline")
+                        .font(.system(size: size_20, weight: .medium))
                     Text("画布 \(canvas.title)")
-                        .font(.caption)
-                        .bold()
+                        .font(.caption.bold())
                         .lineLimit(1)
-                        .truncationMode(.tail)
-                    
-                    Text("点击右下角“画布”按钮以查看和编辑内容")
-                        .font(.caption2)
-                        .foregroundColor(.secondary)
+                    Spacer(minLength: 0)
+                    Image(systemName: "chevron.right").font(.caption)
                 }
-                
-                Spacer(minLength: 0)
+                .padding(12)
+                .background(
+                    BlurView(style: .systemUltraThinMaterial)
+                        .clipShape(Capsule())
+                        .shadow(color: temporaryRecord ? .primary : .hlBlue, radius: 1)
+                )
+                .foregroundColor(temporaryRecord ? .primary : .hlBluefont)
             }
-            .padding(12)
-            .background(
-                BlurView(style: .systemUltraThinMaterial)
-                    .clipShape(Capsule())
-                    .shadow(color: temporaryRecord ? .primary : .hlBlue, radius: 1)
-            )
-            .foregroundColor(temporaryRecord ? .primary : .hlBluefont)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .buttonStyle(.plain)
+            .sheet(isPresented: $showsCanvasVersion) {
+                NavigationStack {
+                    CanvasTextView(text: .constant(canvas.content), highlightRange: .constant(nil),
+                                   isEditable: false, language: canvas.type, selectedText: .constant(""))
+                        .navigationTitle(canvas.title)
+                        .navigationBarTitleDisplayMode(.inline)
+                        .toolbar {
+                            ToolbarItem(placement: .confirmationAction) {
+                                Button("关闭") { showsCanvasVersion = false }
+                            }
+                        }
+                }
+            }
         }
     }
 
@@ -607,7 +617,11 @@ struct ChatBubbleView: View {
         }
         .sheet(item: $selectedCodeBlock) { block in
             NavigationView {
-                PythonCodeSelectionTextView(code: block.code)
+                Group {
+                    if block.codeType == "python" { PythonCodeSelectionTextView(code: block.code) }
+                    else { CanvasTextView(text: .constant(block.code), highlightRange: .constant(nil), isEditable: false,
+                                          language: block.codeType, selectedText: .constant("")) }
+                }
                     .navigationBarTitleDisplayMode(.inline)
                     .toolbar {
                         ToolbarItemGroup(placement: .navigationBarLeading) {
@@ -1525,6 +1539,9 @@ struct ChatBubbleView: View {
             
             MarkdownLaTeXView(text, fontSize: size_16, isStreaming: isResponding && isLastAssistant)
             .contextMenu {
+                if let total = ModelTokenUsage.reportedTotal(in: modelUsageData) {
+                    Text("已报告用量：\(total) token")
+                }
                 // 复制
                 Button(action: {
                     UIPasteboard.general.string = markdownToPlainText(text)
@@ -2370,6 +2387,8 @@ private struct CodeBlockRow: View {
     let codeBlock: CodeBlock
     let temporaryRecord: Bool
     let onShowSource: () -> Void
+    @State private var workspacePlot: UIImage?
+    @State private var plotUnavailable = false
     @State private var isFeedBack: Bool = false
 
     var body: some View {
@@ -2398,12 +2417,26 @@ private struct CodeBlockRow: View {
             
             Divider()
             
+            if let image = workspacePlot ?? codeBlock.plotPNG.flatMap(UIImage.init(data:)) {
+                Image(uiImage: image).resizable().scaledToFit()
+            } else if plotUnavailable {
+                Text("无法读取此设备工作区中的图表。").font(.caption).foregroundStyle(.secondary)
+            }
             Text(codeBlock.output)
                 .textSelection(.enabled)
                 .font(.caption.monospaced())
                 .foregroundColor(codeBlock.hasError ? .red : .primary)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.vertical, 4)
+        }
+        .task(id: codeBlock.workspaceData) {
+            workspacePlot = nil
+            plotUnavailable = false
+            guard let receipt = codeBlock.workspace, receipt.hasPlot else { return }
+            let data = try? await RunWorkspace.local.plot(receipt)
+            guard !Task.isCancelled else { return }
+            workspacePlot = data.flatMap(UIImage.init(data:))
+            plotUnavailable = workspacePlot == nil
         }
         .padding(10)
         .cornerRadius(20)
@@ -3322,9 +3355,10 @@ struct AICanvasView: View {
     // MARK: — Dependencies & Environment —
     @Binding var canvas: CanvasData
     var model: AllModels
+    var temporaryWorkspace = false
     @Environment(\.modelContext) private var modelContext
     @Environment(\.dismiss) private var dismiss
-    @Query private var allApiKeys: [APIKeys]
+    @Query(filter: APIKeys.activeProviders) private var allApiKeys: [APIKeys]
     
     // MARK: — State —
     @State private var isCopy = false
@@ -3343,9 +3377,16 @@ struct AICanvasView: View {
     @State private var editedContent = ""
     @State private var highlightRange: NSRange? = nil
     
-    @State private var pythonOutput = ""
-    @State private var isExecutingPython = false
-    @State private var pythonHasError = false
+    @State private var executionPlot: Data?
+    @State private var executionOutput = ""
+    @State private var workbookError: String?
+    @State private var workbookData: Data?
+    @State private var exportingWorkbook = false
+    @State private var importingSQL = false
+    @State private var sqlTables: [SQLTableImport] = []
+    @State private var executionTask: Task<Void, Never>?
+    @State private var isExecutingCode = false
+    @State private var executionHasError = false
     @State private var showWebView = false
     
     @State private var showDeleteAlert = false
@@ -3354,6 +3395,8 @@ struct AICanvasView: View {
     @State private var errorMessage = ""
     @State private var recordToWrite: KnowledgeRecords?
     
+    private var executableCanvas: Bool { ["python", "javascript", "sql"].contains(canvas.type) }
+
     // MARK: — Layout Metrics —
     @ScaledMetric(relativeTo: .body) private var size_10: CGFloat = 10
     @ScaledMetric(relativeTo: .body) private var size_16: CGFloat = 16
@@ -3427,6 +3470,63 @@ struct AICanvasView: View {
                 }
         }
         .overlay(bottomOverlay(), alignment: .bottomTrailing)
+        .task(id: canvas.type) {
+            guard !temporaryWorkspace, let receipt = canvas.lastExecution,
+                  receipt.matches(language: canvas.type, source: canvas.content) else { return }
+            do {
+                let saved = try await RunWorkspace.local.load(receipt)
+                guard !Task.isCancelled, !isExecutingCode, canvas.lastExecution == receipt,
+                      receipt.matches(language: canvas.type, source: canvas.content) else { return }
+                workbookError = nil
+                workbookData = saved.workbook
+                executionOutput = saved.text
+                executionPlot = saved.png
+                executionHasError = receipt.isError
+            } catch {
+                guard !Task.isCancelled, !isExecutingCode, canvas.lastExecution == receipt,
+                      receipt.matches(language: canvas.type, source: canvas.content) else { return }
+                executionOutput = String(localized: "无法读取此设备工作区中的上次运行结果。")
+                executionHasError = true
+            }
+        }
+        .onChange(of: canvas.type) {
+            stopExecution()
+            workbookError = nil
+            workbookData = nil
+            executionOutput = ""
+            executionPlot = nil
+        }
+        .onDisappear { stopExecution() }
+        .fileExporter(isPresented: $exportingWorkbook, document: workbookData.map { WorkbookFile(data: $0) },
+                      contentType: WorkbookFile.type, defaultFilename: "Query Results.xlsx") { result in
+            if case .failure(let error) = result { errorMessage = error.localizedDescription; showErrorAlert = true }
+        }
+        .fileImporter(isPresented: $importingSQL, allowedContentTypes: [.commaSeparatedText, UTType(filenameExtension: "xlsx") ?? .data]) { choice in
+            guard case let .success(url) = choice else { return }
+            workbookError = nil
+            workbookData = nil
+            isExecutingCode = true
+            executionTask = Task { @MainActor in
+                do {
+                    let imported = try await SQLTableImport.load(url, persist: !temporaryWorkspace)
+                    try Task.checkCancellation()
+                    sqlTables = imported.tables
+                    canvas.sqlInput = imported.input
+                    canvas.lastExecution = nil
+                    executionPlot = nil
+                    executionOutput = imported.tables.enumerated().map { index, sheet in
+                        SQLiteRuntime.tableName(at: index) + " · " + sheet.title + "\n" + sheet.table.columns.joined(separator: ", ")
+                    }.joined(separator: "\n\n")
+                    executionHasError = false
+                } catch {
+                    guard !Task.isCancelled else { return }
+                    executionOutput = error.localizedDescription
+                    executionHasError = true
+                }
+                isExecutingCode = false
+                executionTask = nil
+            }
+        }
         .sheet(isPresented: $isSheetPresented) {
             if let rec = recordToWrite {
                 NavigationStack {
@@ -3480,10 +3580,8 @@ struct AICanvasView: View {
                     )
                     .id(canvas.type)
                     .onChange(of: canvas.content) {
-                        // 只在手动编辑且非 Python 流式输出时才记录
-                        guard !isEditingCanvas,
-                              !(canvas.type == "python" && !pythonOutput.isEmpty)
-                        else { return }
+                        // Execution output has its own state; edits to the source still belong in history.
+                        guard !isEditingCanvas else { return }
 
                         let newContent = canvas.content
                         let now     = Date()
@@ -3499,16 +3597,19 @@ struct AICanvasView: View {
                         }
                     }
                     .padding(.bottom,
-                             (canvas.type == "python" && !pythonOutput.isEmpty)
+                             (executableCanvas && !executionOutput.isEmpty)
                              ? 0 : buttonSize + 24)
                     
                     
-                    if canvas.type == "python", !pythonOutput.isEmpty {
+                    if executableCanvas, !executionOutput.isEmpty {
                         Divider()
                         ScrollView {
-                            Text(pythonOutput)
+                            if let executionPlot, let image = UIImage(data: executionPlot) {
+                                Image(uiImage: image).resizable().scaledToFit()
+                            }
+                            Text(executionOutput)
                                 .font(.system(.footnote, design: .monospaced))
-                                .foregroundColor(pythonHasError ? .red : .primary)
+                                .foregroundColor(executionHasError ? .red : .primary)
                                 .multilineTextAlignment(.leading)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 .padding(12)
@@ -3553,12 +3654,24 @@ struct AICanvasView: View {
             }
             Button {
                 isImpact.toggle()
+                canvas.type = "sql"
+            } label: {
+                Label("SQL", systemImage: canvas.type == "sql" ? "checkmark.circle" : "circle")
+            }
+            Button {
+                isImpact.toggle()
+                canvas.type = "javascript"
+            } label: {
+                Label("JavaScript", systemImage: canvas.type == "javascript" ? "checkmark.circle" : "circle")
+            }
+            Button {
+                isImpact.toggle()
                 canvas.type = "html"
             } label: {
                 Label("HTML代码", systemImage: canvas.type == "html" ? "checkmark.circle" : "circle")
             }
         } label: {
-            Image(systemName: canvas.type == "text" ? "text.alignleft" : canvas.type == "python" ? "apple.terminal" : canvas.type == "html" ? "text.and.command.macwindow" : "pencil.and.outline")
+            Image(systemName: canvas.type == "text" ? "text.alignleft" : executableCanvas ? "apple.terminal" : canvas.type == "html" ? "text.and.command.macwindow" : "pencil.and.outline")
                 .font(.caption)
                 .foregroundColor(.hlBluefont)
                 .padding(5)
@@ -3588,7 +3701,7 @@ struct AICanvasView: View {
     private func bottomOverlay() -> some View {
         ZStack {
             RoundedRectangle(cornerRadius: 20)
-                .fill((canvas.type == "python" && !pythonOutput.isEmpty)
+                .fill((executableCanvas && !executionOutput.isEmpty)
                       ? Color(.systemGray6) : Color(.systemBackground))
                 .shadow(color: Color.primary.opacity(0.1), radius: 2, x: 0, y: -3)
             
@@ -3602,12 +3715,12 @@ struct AICanvasView: View {
                            value: [selectedReadingLevel.isEmpty,
                                    selectedLengthOption.isEmpty,
                                    showWebView,
-                                   isExecutingPython,
+                                   isExecutingCode,
                                    canUndo,
                                    canRedo,
                                    isCopy,
                                    canvas.saved,
-                                   pythonOutput.isEmpty]
+                                   executionOutput.isEmpty]
                 )
             }
             .clipShape(Capsule())
@@ -3745,8 +3858,8 @@ struct AICanvasView: View {
         
         // 4. Python / HTML / Edit
         switch canvas.type {
-        case "python":
-            pythonButtons()
+        case "python", "javascript", "sql":
+            executionButtons()
         case "html":
             htmlButton()
         default:
@@ -3790,23 +3903,39 @@ struct AICanvasView: View {
     }
     
     @ViewBuilder
-    private func pythonButtons() -> some View {
-        Button(action: executePython) {
-            Image(systemName: isExecutingPython ? "hourglass" : "play.fill")
+    private func executionButtons() -> some View {
+        let canStop = isExecutingCode
+        if canvas.type == "sql" {
+            if workbookData != nil || workbookError != nil {
+                Button {
+                    if let workbookError { errorMessage = workbookError; showErrorAlert = true }
+                    else { exportingWorkbook = true }
+                } label: { Image(systemName: "square.and.arrow.up").frame(width: buttonSize, height: buttonSize) }
+                    .accessibilityLabel(Text("导出 Excel 工作簿"))
+            }
+            Button { importingSQL = true } label: { Image(systemName: "tablecells").frame(width: buttonSize, height: buttonSize) }
+                .accessibilityLabel(Text("导入数据表"))
+                .disabled(isExecutingCode)
+        }
+        Button {
+            if canStop { stopExecution() } else { executeCode() }
+        } label: {
+            Image(systemName: canStop ? "stop.fill" : isExecutingCode ? "hourglass" : "play.fill")
                 .font(.system(size: size_16, weight: .medium))
-                .foregroundColor(isExecutingPython ? .gray : .hlBluefont)
+                .foregroundColor(isExecutingCode ? .gray : .hlBluefont)
                 .frame(width: buttonSize, height: buttonSize)
         }
         .background(BlurView(style: .systemUltraThinMaterial)
                         .clipShape(Circle())
                         .shadow(color: .hlBlue, radius: 1))
-        .disabled(isExecutingPython)
+        .accessibilityLabel(canStop ? Text("停止执行") : Text("运行代码"))
+        .disabled(isExecutingCode && !canStop)
         .transition(.opacity.combined(with: .move(edge: .leading)))
-        .animation(.spring(response: 0.5, dampingFraction: 0.7), value: isExecutingPython)
+        .animation(.spring(response: 0.5, dampingFraction: 0.7), value: isExecutingCode)
         .sensoryFeedback(.impact, trigger: isImpact)
         
-        if !pythonOutput.isEmpty {
-            Button(action: clearPythonOutput) {
+        if !executionOutput.isEmpty {
+            Button(action: clearExecutionOutput) {
                 Image(systemName: "xmark")
                     .font(.system(size: size_16, weight: .medium))
                     .foregroundColor(.hlRed)
@@ -3816,7 +3945,7 @@ struct AICanvasView: View {
                             .clipShape(Circle())
                             .shadow(color: .hlRed, radius: 1))
             .transition(.scale.combined(with: .opacity))
-            .animation(.easeInOut(duration: 0.3), value: pythonOutput.isEmpty)
+            .animation(.easeInOut(duration: 0.3), value: executionOutput.isEmpty)
             .sensoryFeedback(.impact, trigger: isImpact)
         }
     }
@@ -3988,6 +4117,7 @@ struct AICanvasView: View {
                     suggestion: selectedTextRevision,
                     modelInfo: model,
                     apiKey: apiInfo.key ?? "",
+                    apiType: apiInfo.apiType,
                     requestURL: apiInfo.requestURL ?? ""
                 )
 
@@ -4052,6 +4182,7 @@ struct AICanvasView: View {
                     readingLevel: selectedReadingLevelLabel,
                     lengthOption: selectedLengthOptionLabel,
                     apiKey: apiInfo.key ?? "",
+                    apiType: apiInfo.apiType,
                     requestURL: apiInfo.requestURL ?? ""
                 )
                 for try await token in stream {
@@ -4085,35 +4216,92 @@ struct AICanvasView: View {
         }
     }
     
-    private func executePython() {
+    private func executeCode() {
+        guard !isExecutingCode, !canvas.content.isEmpty else { return }
         isImpact.toggle()
-        guard !canvas.content.isEmpty else { return }
-        isExecutingPython = true
-        pythonOutput = ""
-        pythonHasError = false
-        Task {
+        isExecutingCode = true
+        executionOutput = ""
+        workbookError = nil
+        workbookData = nil
+        executionPlot = nil
+        executionHasError = false
+        let source = canvas.content
+        let language = canvas.type
+        executionTask = Task { @MainActor in
+            let text: String
+            let failed: Bool
+            var plot: Data?
+            var workbook: Data?
+            var exportFailure: String?
             do {
-                let res = try await PistonExecutor.executePythonCode(code: canvas.content)
-                await MainActor.run {
-                    pythonOutput = res.output
-                    pythonHasError = res.hasError
-                    isExecutingPython = false
-                    isSuccess.toggle()
+                if language == "sql" {
+                    let tables: [SQLTableImport]
+                    if !temporaryWorkspace, let input = canvas.sqlInput {
+                        tables = try await SQLTableImport.restore(input)
+                    } else { tables = sqlTables }
+                    let result = try await SQLiteRuntime.execute(source, tables: tables.map(\.table))
+                    try Task.checkCancellation()
+                    if result.workbookTooLarge {
+                        exportFailure = String(localized: "查询结果过大，无法导出工作簿。请缩小查询范围。")
+                    } else if !result.sheets.isEmpty {
+                        do {
+                            workbook = try await Task.detached { try SpreadsheetExport.workbook(result.sheets) }.value
+                        } catch { exportFailure = error.localizedDescription }
+                    }
+                    text = result.text.isEmpty ? String(localized: "执行完成，无输出。") : result.text
+                    failed = false
+                } else if language == "javascript" {
+                    let result = try await JavaScriptRuntime.run(source)
+                    text = result.text.isEmpty ? String(localized: "执行完成，无输出。") : result.text
+                    failed = result.isError
+                } else {
+                    let result = try await CodeExecutor.runPython(code: source)
+                    plot = result.plotPNG
+                    text = result.output
+                    failed = result.hasError
                 }
             } catch {
-                await MainActor.run {
-                    pythonOutput = "执行失败：\(error.localizedDescription)"
-                    pythonHasError = true
-                    isExecutingPython = false
+                guard !Task.isCancelled else { return }
+                text = error.localizedDescription
+                failed = true
+            }
+            guard !Task.isCancelled else { return }
+            workbookError = exportFailure
+            workbookData = workbook
+            executionPlot = plot
+            executionOutput = text
+            executionHasError = failed
+            if !temporaryWorkspace, let kind = RunWorkspace.Language(rawValue: language) {
+                do {
+                    let receipt = try await RunWorkspace.local.save(language: kind, source: source, text: text, png: plot, isError: failed, input: kind == .sql ? canvas.sqlInput : nil, title: canvas.title, workbook: workbook)
+                    guard !Task.isCancelled else { return }
+                    canvas.lastExecution = receipt
+                } catch {
+                    guard !Task.isCancelled else { return }
+                    errorMessage = error.localizedDescription
+                    showErrorAlert = true
                 }
             }
+            isSuccess.toggle()
+            isExecutingCode = false
+            executionTask = nil
         }
     }
-    
-    private func clearPythonOutput() {
+
+    private func stopExecution() {
+        executionTask?.cancel()
+        executionTask = nil
+        isExecutingCode = false
+    }
+
+    private func clearExecutionOutput() {
+        canvas.lastExecution = nil
         isImpact.toggle()
-        pythonOutput = ""
-        pythonHasError = false
+        executionOutput = ""
+        workbookError = nil
+        workbookData = nil
+        executionPlot = nil
+        executionHasError = false
     }
     
     private func copyContent() {
@@ -4285,6 +4473,19 @@ struct CanvasTextView: UIViewRepresentable {
                     switch language {
                     case "python":
                         highlighted = highlightPythonCode(text)
+                    case "javascript", "sql":
+                        var buffer = CodeHighlightBuffer()
+                        let styled = NSMutableAttributedString(string: text, attributes: [.foregroundColor: UIColor.label])
+                        for token in buffer.update(text, language: language).tokens {
+                            let color: UIColor = switch token.kind {
+                            case .keyword: .systemPurple
+                            case .number: .systemBlue
+                            case .string: .systemRed
+                            case .comment: .secondaryLabel
+                            }
+                            styled.addAttribute(.foregroundColor, value: color, range: token.range)
+                        }
+                        highlighted = styled
                     case "html":
                         highlighted = makeHighlighted(text)
                     default:

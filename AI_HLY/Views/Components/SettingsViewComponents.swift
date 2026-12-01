@@ -7,7 +7,7 @@
 
 import SwiftUI
 import SwiftData
-import MarkdownUI
+import HLModels
 import Foundation
 import MessageUI
 
@@ -245,19 +245,56 @@ struct SelectEmbeddingModelView: View {
     // 查询用户信息记录（假设只有一个用户记录）
     @Query var userInfos: [UserInfo]
     // 查询 APIKeys 记录
-    @Query var apiKeys: [APIKeys]
+    @Query(filter: APIKeys.activeProviders) var apiKeys: [APIKeys]
     @Environment(\.modelContext) private var modelContext
     
     // 获取支持的向量模型列表
-    private var models: [EmbeddingModel] {
-        getEmbeddingModelList()
+    @State private var discovered: [EmbeddingDirectory: [EmbeddingModel]] = [:]
+    @State private var loadingDirectory: EmbeddingDirectory?
+
+    init(suggestedModel: EmbeddingModel? = nil) {
+        if let suggestedModel, let provider = EmbeddingDirectory(rawValue: suggestedModel.company) {
+            _discovered = State(initialValue: [provider: [suggestedModel]])
+        }
     }
-    
+
+    private var models: [EmbeddingModel] {
+        var models = getEmbeddingModelList()
+        var seen = Set(models.map(\.vectorSpaceKey))
+        for directory in EmbeddingDirectory.allCases {
+            for model in discovered[directory] ?? [] where seen.insert(model.vectorSpaceKey).inserted { models.append(model) }
+        }
+        if let saved = selectedKnowledgeModel(userInfos.first?.chooseEmbeddingModel), seen.insert(saved.vectorSpaceKey).inserted {
+            models.append(saved)
+        }
+        let host = apiKeys.first { $0.company == "QWEN" }?.bailianEmbeddingHost
+        return models.filter { $0.matchesEmbeddingWorkspace(host) }
+    }
+
+    private func refresh(_ directory: EmbeddingDirectory) async {
+        loadingDirectory = directory
+        defer { loadingDirectory = nil }
+        do {
+            let configuration = apiKeys.first { $0.company == directory.rawValue }
+            let host = configuration?.bailianEmbeddingHost?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            let workspace = directory == .bailian ? BailianWorkspace(host: host) : nil
+            if directory == .bailian, !host.isEmpty, workspace == nil { throw URLError(.badURL) }
+            let entries = try await directory.list(key: configuration?.key, workspace: workspace)
+            discovered[directory] = entries.filter(\.acceptsText).map {
+                directoryEmbeddingModel(directory, id: $0.id, title: $0.name, workspace: workspace)
+            }
+        } catch {
+            errorMessage = error.localizedDescription
+            showError = true
+        }
+    }
+
     @State private var loadingModel: String? = nil
     @State private var errorMessage: String = ""
     @State private var showError: Bool = false
     
     var body: some View {
+        let selectedKey = selectedKnowledgeModel(userInfos.first?.chooseEmbeddingModel)?.selectionKey
         List {
             Section {
                 VStack(alignment: .center) {
@@ -274,8 +311,24 @@ struct SelectEmbeddingModelView: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .center)
             }
+            Section("获取向量模型") {
+                ForEach(EmbeddingDirectory.allCases, id: \.self) { directory in
+                    Button {
+                        Task { await refresh(directory) }
+                    } label: {
+                        HStack {
+                            Text(verbatim: getCompanyName(for: directory.rawValue))
+                            Spacer()
+                            if let entries = discovered[directory] { Text(verbatim: String(entries.count)).foregroundStyle(.secondary) }
+                            if loadingDirectory == directory { ProgressView() }
+                            else { Image(systemName: "arrow.clockwise") }
+                        }
+                    }
+                    .disabled(loadingDirectory != nil)
+                }
+            }
             Section(header: Text("选择向量模型（仅启用一个）")) {
-                ForEach(models, id: \.name) { model in
+                ForEach(models, id: \.vectorSpaceKey) { model in
                     HStack {
                         
                         Image(getCompanyIcon(for: model.company))
@@ -294,7 +347,7 @@ struct SelectEmbeddingModelView: View {
                                 Text("¥\(String(format: "%.4f", model.price))/Ktokens")
                                     .font(.caption)
                                     .foregroundColor(.orange)
-                            } else {
+                            } else if !model.fromDirectory {
                                 Text("免费")
                                     .font(.caption)
                                     .foregroundColor(.green)
@@ -302,13 +355,13 @@ struct SelectEmbeddingModelView: View {
                         }
                         .frame(width: 50)
                         
-                        if loadingModel == model.name {
+                        if loadingModel == model.selectionKey {
                             ProgressView()
                         } else {
                             Toggle("", isOn: Binding(
                                 get: {
                                     // 如果用户信息中的 chooseEmbeddingModel 等于当前模型名称，则为启用状态
-                                    userInfos.first?.chooseEmbeddingModel == model.name
+                                    selectedKey == model.selectionKey
                                 },
                                 set: { newValue in
                                     toggleModel(model: model, newValue: newValue)
@@ -330,7 +383,7 @@ struct SelectEmbeddingModelView: View {
     
     /// 切换当前向量模型启用状态，仅允许启用一个模型，并检查对应 APIKeys 是否配置有效 key
     private func toggleModel(model: EmbeddingModel, newValue: Bool) {
-        loadingModel = model.name
+        loadingModel = model.selectionKey
         
         DispatchQueue.main.async {
             guard let user = userInfos.first else {
@@ -342,21 +395,14 @@ struct SelectEmbeddingModelView: View {
             
             if newValue {
                 // 检查对应厂商的 APIKeys 配置
-                if let keyRecord = apiKeys.first(where: { $0.company == model.company }) {
-                    if keyRecord.key?.isEmpty ?? true {
-                        errorMessage = "\(model.displayName) 需要配置 API Key 才能启用。"
-                        showError = true
-                        loadingModel = nil
-                        return
-                    }
-                } else {
+                if !model.isDeviceModel && apiKeys.first(where: { $0.company == model.company })?.key?.isEmpty != false {
                     errorMessage = "\(model.displayName) 需要配置 API Key 才能启用。"
                     showError = true
                     loadingModel = nil
                     return
                 }
                 // 启用当前模型
-                user.chooseEmbeddingModel = model.name
+                user.chooseEmbeddingModel = model.selectionKey
             } else {
                 if let defaultModel = models.first {
                     user.chooseEmbeddingModel = defaultModel.name
@@ -379,7 +425,7 @@ struct SelectTTSModelView: View {
     // 查询用户信息记录（假设只有一条 UserInfo 记录）
     @Query var userInfos: [UserInfo]
     // 查询 APIKeys 记录
-    @Query var apiKeys: [APIKeys]
+    @Query(filter: APIKeys.activeProviders) var apiKeys: [APIKeys]
     @Environment(\.modelContext) private var modelContext
     
     // 获取支持的语音模型列表
@@ -589,7 +635,7 @@ struct UpdateNoteCard: View {
                 .foregroundColor(.secondary)
                 .frame(maxWidth: .infinity, alignment: .leading) // 强制左对齐
 
-            Markdown(note.content)
+            MarkdownLaTeXView(note.content)
                 .foregroundColor(.primary)
                 .padding(.top, 5)
                 .frame(maxWidth: .infinity, alignment: .leading) // Markdown 文字左对齐
@@ -688,7 +734,7 @@ struct SoftwareIntroView: View {
                 .bold()
                 .foregroundColor(.primary)
                 .frame(maxWidth: .infinity, alignment: .leading)
-            Markdown(section.content)
+            MarkdownLaTeXView(section.content)
                 .foregroundColor(.primary)
                 .padding(.top, 5)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -1019,7 +1065,7 @@ struct SelectOptimizationModelView: View {
     // 查询所有基础模型
     @Query private var allModels: [AllModels]
     // 查询所有 APIKeys
-    @Query private var allAPIKeys: [APIKeys]
+    @Query(filter: APIKeys.activeProviders) private var allAPIKeys: [APIKeys]
     
     @State private var selectedTextModel: AllModels?
     @State private var selectedVisualModel: AllModels?

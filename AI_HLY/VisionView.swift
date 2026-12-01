@@ -7,7 +7,6 @@
 
 import SwiftUI
 import AVFoundation
-import MarkdownUI
 import SwiftData
 import PhotosUI
 
@@ -26,6 +25,7 @@ struct VisionView: View {
     @State private var currentModelCompany: String = "" // 当前输出模型
     @State private var currentModelIdentity: String = "" // 当前输出模型
     @State private var currentModelIcon: String = "" // 当前输出模型
+    @State private var analysisTask: Task<Void, Never>?
     @State private var isProcessing = false // 是否正在处理
     @State private var isCopied = false // 是否已经复制
     @State private var isFeedBack = false // 是否需要震动
@@ -63,11 +63,10 @@ struct VisionView: View {
     @Query var allModels: [AllModels] // 直接查询数据库
     
     // 动态获取模型
-    private var multimodalModels: [(name: String, company: String, identity: String, icon: String)] {
+    private var multimodalModels: [AllModels] {
         allModels
             .filter { $0.supportsMultimodal && !$0.isHidden } // 过滤 supportsMultimodal 为 true 且 isHidden 为 false
             .sorted { ($0.position ?? 0) < ($1.position ?? 0) }
-            .map { ($0.displayName ?? "", $0.company ?? "", $0.identity ?? "", $0.icon ?? "circle.dotted.circle") }
     }
     
     var body: some View {
@@ -112,9 +111,9 @@ struct VisionView: View {
             // 隐藏TabView
             NotificationCenter.default.post(name: .hideTabBar, object: true)
             
+            outPutFeedBackEnabled = (try? context.fetch(FetchDescriptor<UserInfo>()).first?.outPutFeedBack) ?? true
             DispatchQueue.global(qos: .userInitiated).async {
                 cameraManager.startSession()
-                outPutFeedBackEnabled = (try? context.fetch(FetchDescriptor<UserInfo>()).first?.outPutFeedBack) ?? true
                 
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
                     isCameraReady = true
@@ -122,6 +121,7 @@ struct VisionView: View {
             }
         }
         .onDisappear {
+            stopAnalysis()
             // 显示TabView
             NotificationCenter.default.post(name: .hideTabBar, object: false)
             
@@ -288,7 +288,17 @@ extension VisionView {
         .padding(.horizontal)
     }
     
+    private func stopAnalysis() {
+        if isProcessing, let partial = photoAnalysis, !partial.isEmpty {
+            conversationContext.append((role: "assistant", image: nil, text: partial))
+        }
+        analysisTask?.cancel()
+        analysisTask = nil
+        isProcessing = false
+    }
+
     private func clearData() {
+        stopAnalysis()
         capturedImage = nil
         followAsk = ""
         currentAsk = ""
@@ -547,8 +557,7 @@ extension VisionView {
                         
                         // 正文内容区域
                         if let analysis = photoAnalysis, !analysis.isEmpty {
-                            Markdown(analysis)
-                                .font(.body)
+                            MarkdownLaTeXView(analysis, isStreaming: isProcessing)
                                 .multilineTextAlignment(.leading) // 文本左对齐
                                 .fixedSize(horizontal: false, vertical: true) // 允许文本高度自适应
                                 .sensoryFeedback(.increase, trigger: isOutPut)
@@ -741,7 +750,7 @@ extension VisionView {
                     
                     Button(action: {
                         if isProcessing {
-                            
+                            stopAnalysis()
                         } else {
                             isFeedBack.toggle()
                             sendImageToAPI()
@@ -750,13 +759,14 @@ extension VisionView {
                             isInputActive = false
                         }
                     }) {
-                        Image(systemName: "arrowtriangle.up.circle.fill")
+                        Image(systemName: isProcessing ? "stop.circle.fill" : "arrowtriangle.up.circle.fill")
                             .resizable()
                             .frame(width: 40, height: 40)
                             .foregroundColor(isProcessing ? .gray : Color(.systemBackground))
                             .symbolEffect(.breathe, isActive: isProcessing)
                     }
-                    .disabled( followAsk.isEmpty || isProcessing)
+                    .accessibilityLabel(isProcessing ? Text("停止回复") : Text("发送"))
+                    .disabled(!isProcessing && followAsk.isEmpty)
                     .animation(.spring(response: 0.5, dampingFraction: 0.7), value: isProcessing)
                     .padding(.vertical, 6)
                     .padding(.trailing, 6)
@@ -809,7 +819,9 @@ extension VisionView {
                 
                 Button(action: {
                     isFeedBack.toggle()
-                    if capturedImage == nil {
+                    if isProcessing {
+                        stopAnalysis()
+                    } else if capturedImage == nil {
                         cameraManager.capturePhoto { image in
                             withAnimation {
                                 capturedImage = image
@@ -820,7 +832,7 @@ extension VisionView {
                         sendImageToAPI()
                     }
                 }) {
-                    Image(systemName: capturedImage != nil ? "arrowtriangle.up.circle.fill" : "circle.fill")
+                    Image(systemName: isProcessing ? "stop.circle.fill" : (capturedImage != nil ? "arrowtriangle.up.circle.fill" : "circle.fill"))
                         .resizable()
                         .scaledToFit()
                         .frame(width: 70, height: 70)
@@ -860,6 +872,7 @@ extension VisionView {
                             pulseEffect = true // 触发动画
                         }
                 }
+                .accessibilityLabel(isProcessing ? Text("停止回复") : (capturedImage == nil ? Text("拍照") : Text("分析图片")))
                 .animation(.spring(response: 0.5, dampingFraction: 0.7), value: capturedImage)
                 .sensoryFeedback(.impact, trigger: isFeedBack)
                 
@@ -904,7 +917,8 @@ extension VisionView {
         }
         
         // 边界检查：确保有可用的多模态模型
-        guard !multimodalModels.isEmpty, selectedModelIndex < multimodalModels.count else {
+        let available = multimodalModels
+        guard available.indices.contains(selectedModelIndex) else {
             print("没有可用的多模态模型")
             photoAnalysis = "⚠️ 没有可用的多模态模型，请先在设置中添加支持视觉的模型。"
             return
@@ -919,10 +933,11 @@ extension VisionView {
         isReasoningExpanded = false
         displayReasoningLines = []
         
-        currentModelName = multimodalModels[selectedModelIndex].name
-        currentModelCompany = multimodalModels[selectedModelIndex].company
-        currentModelIdentity = multimodalModels[selectedModelIndex].identity
-        currentModelIcon = multimodalModels[selectedModelIndex].icon
+        let selectedModel = available[selectedModelIndex]
+        currentModelName = selectedModel.displayName ?? ""
+        currentModelCompany = selectedModel.company ?? ""
+        currentModelIdentity = selectedModel.identity ?? ""
+        currentModelIcon = selectedModel.icon ?? "circle.dotted.circle"
         isCopied = false
         showImagePicker = false
         
@@ -951,20 +966,20 @@ extension VisionView {
             lastQueryKeyword = queryKeyword
         }
         
-        print(conversationContext)
-        
-        Task {
+        analysisTask?.cancel()
+        analysisTask = Task {
             do {
                 let visionAPIManager = VisionAPIManager(context: context)
                 
                 let stream = try await visionAPIManager.sendPhotoStreamRequest(
                     message: conversationContext,
-                    modelDisplayName: multimodalModels[selectedModelIndex].name,
+                    modelInfo: selectedModel,
                     query: queryKeyword
                 )
                 
                 for try await streamData in stream {
                     await MainActor.run {
+                        guard !Task.isCancelled else { return }
                         // 处理推理内容
                         if let reasoningText = streamData.reasoning {
                             reasoning.append(reasoningText)
@@ -986,6 +1001,8 @@ extension VisionView {
                 }
                 
                 await MainActor.run {
+                    guard !Task.isCancelled else { return }
+                    analysisTask = nil
                     visionErrorMessage = nil
                     conversationContext.append((role: "assistant", image: nil, text: photoAnalysis))
                     isProcessing = false
@@ -993,6 +1010,8 @@ extension VisionView {
 
             } catch {
                 await MainActor.run {
+                    guard !Task.isCancelled else { return }
+                    analysisTask = nil
                     let isZh = Locale.preferredLanguages.first?.hasPrefix("zh") ?? true
                     let message = error.localizedDescription
                     visionErrorMessage = isZh ? "⚠️ 识别失败：\(message)" : "⚠️ Vision request failed: \(message)"
@@ -1042,21 +1061,22 @@ extension VisionView {
         let opacityFactor: Double = index == selectedModelIndex ? 1.0 : 0.4
         
         // 边界检查
-        let model = index < multimodalModels.count ? multimodalModels[index] : (name: "未知", company: "", identity: "model", icon: "circle.dotted.circle")
+        let available = multimodalModels
+        let model = available.indices.contains(index) ? available[index] : nil
         
         return VStack {
             Spacer()
             HStack {
                 Spacer()
-                if model.identity == "model" {
-                    Image(getCompanyIcon(for: model.company))
+                if (model?.identity ?? "model") == "model" {
+                    Image(getCompanyIcon(for: model?.company ?? ""))
                         .resizable()
                         .scaledToFit()
                         .frame(width: 25 * scaleFactor, height: 25 * scaleFactor)
                         .opacity(opacityFactor)
                         .animation(.easeInOut(duration: 0.3), value: selectedModelIndex)
                 } else {
-                    Image(systemName: model.icon)
+                    Image(systemName: model?.icon ?? "circle.dotted.circle")
                         .resizable()
                         .scaledToFill()
                         .frame(width: 25 * scaleFactor, height: 25 * scaleFactor)
@@ -1065,7 +1085,7 @@ extension VisionView {
                             Group {
                                 gradient(for: 0)
                                 .mask(
-                                    Image(systemName: model.icon)
+                                    Image(systemName: model?.icon ?? "circle.dotted.circle")
                                         .resizable()
                                         .scaledToFit()
                                         .frame(width: 25 * scaleFactor, height: 25 * scaleFactor)
@@ -1075,7 +1095,7 @@ extension VisionView {
                         .opacity(opacityFactor)
                         .animation(.easeInOut(duration: 0.3), value: selectedModelIndex)
                 }
-                Text(model.name)
+                Text(model?.displayName ?? "未知")
                     .font(.caption)
                     .foregroundColor(index == selectedModelIndex ? .hlBluefont : Color(.systemGray))
                     .opacity(opacityFactor)

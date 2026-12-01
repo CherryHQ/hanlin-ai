@@ -7,6 +7,7 @@
 
 import SwiftUI
 import SwiftData
+import HLModels
 
 // MARK: - 模型管理视图
 struct ModelManagementView: View {
@@ -42,7 +43,7 @@ struct ModelManagementView: View {
             return apiModels
         }
         return apiModels.filter { model in
-            model.id.localizedCaseInsensitiveContains(searchText)
+            model.id.localizedCaseInsensitiveContains(searchText) || model.name?.localizedCaseInsensitiveContains(searchText) == true
         }
     }
     
@@ -66,37 +67,14 @@ struct ModelManagementView: View {
 
     // 检查模型是否已添加
     private func isModelAdded(_ modelId: String) -> Bool {
-        let fullName = modelId + "_repeat_" + (apiKey.company ?? "")
-        let normalizedId = restoreBaseModelName(from: modelId)
-        return allModels.contains { model in
-            guard model.company == apiKey.company else { return false }
-            guard model.identity?.lowercased() == "model" else { return false }
-            let modelName = model.name ?? ""
-            let displayName = model.displayName ?? modelName
-            if modelName == fullName {
-                return true
-            }
-            let normalizedModelName = restoreBaseModelName(from: modelName)
-            let normalizedDisplayName = restoreBaseModelName(from: displayName)
-            return normalizedModelName == normalizedId || normalizedDisplayName == normalizedId
-        }
+        getAddedModelName(modelId) != nil
     }
 
-    // 获取已添加模型的完整名称
     private func getAddedModelName(_ modelId: String) -> String? {
-        let fullName = modelId + "_repeat_" + (apiKey.company ?? "")
-        let normalizedId = restoreBaseModelName(from: modelId)
-        return allModels.first { model in
-            guard model.company == apiKey.company else { return false }
-            guard model.identity?.lowercased() == "model" else { return false }
-            let modelName = model.name ?? ""
-            let displayName = model.displayName ?? modelName
-            if modelName == fullName {
-                return true
-            }
-            let normalizedModelName = restoreBaseModelName(from: modelName)
-            let normalizedDisplayName = restoreBaseModelName(from: displayName)
-            return normalizedModelName == normalizedId || normalizedDisplayName == normalizedId
+        allModels.first { model in
+            guard model.company == apiKey.company, model.identity?.lowercased() == "model",
+                  let stored = model.name else { return false }
+            return restoreBaseModelName(from: stored) == modelId
         }?.name
     }
 
@@ -107,6 +85,11 @@ struct ModelManagementView: View {
             return "\(displayName)(\(baseName))"
         }
         return restoreBaseModelName(from: displayName)
+    }
+
+    @ViewBuilder private func tokenLimits(_ model: APIModelResponse) -> some View {
+        if let context = model.contextWindow { Text("上下文：\(context) token") }
+        if let output = model.maxOutput { Text("输出上限：\(output) token") }
     }
 
     var body: some View {
@@ -218,8 +201,8 @@ struct ModelManagementView: View {
                         // 可添加的模型
                         Section(header: Text("可用模型 (\(filteredAPIModels.count))")) {
                             ForEach(filteredAPIModels, id: \.id) { model in
-                                let providerName = (model.owned_by?.isEmpty == false)
-                                    ? model.owned_by ?? ""
+                                let providerName = (model.owner?.isEmpty == false)
+                                    ? model.owner ?? ""
                                     : getCompanyName(for: apiKey)
                                 let iconName = apiKey.from == .custom
                                     ? "defaultIcon"
@@ -235,6 +218,17 @@ struct ModelManagementView: View {
                                         ScrollView(.horizontal, showsIndicators: false) {
                                             Text(model.id)
                                                 .font(.subheadline)
+                                        }
+                                        if model.contextWindow != nil || model.maxOutput != nil {
+                                            ViewThatFits(in: .horizontal) {
+                                                HStack { tokenLimits(model) }
+                                                VStack(alignment: .leading) { tokenLimits(model) }
+                                            }
+                                            .font(.caption)
+                                            .foregroundColor(.secondary)
+                                        }
+                                        if let endpoints = model.endpoints, !endpoints.isEmpty {
+                                            Text(verbatim: endpoints.joined(separator: " · ")).font(.caption2).foregroundStyle(.secondary)
                                         }
                                         Text("提供者: \(providerName)")
                                             .font(.caption)
@@ -258,6 +252,12 @@ struct ModelManagementView: View {
                                             }
                                             .buttonStyle(.bordered)
                                         }
+                                    } else if model.isEmbeddingOnly, let directory = EmbeddingDirectory(rawValue: apiKey.company ?? "") {
+                                        NavigationLink("向量模型") {
+                                            SelectEmbeddingModelView(suggestedModel: directoryEmbeddingModel(directory, id: model.id, title: model.name))
+                                        }
+                                        .disabled(model.inputs?.contains("text") == false)
+                                        .font(.caption)
                                     } else {
                                         // 可添加状态
                                         Button {
@@ -428,7 +428,7 @@ struct ModelManagementView: View {
                 )
                 try ModelRefreshService.addModelToDatabase(
                     modelId: model.id,
-                    displayName: model.id,
+                    displayName: model.name ?? model.id,
                     company: company,
                     context: modelContext,
                     capabilities: result.capabilities
@@ -441,9 +441,9 @@ struct ModelManagementView: View {
             do {
                 try ModelRefreshService.addModelToDatabase(
                     modelId: model.id,
-                    displayName: model.id,
+                    displayName: model.name ?? model.id,
                     company: company,
-                    context: modelContext
+                    context: modelContext, directoryModel: model
                 )
             } catch {
                 errorMessage = "添加失败: \(error.localizedDescription)"

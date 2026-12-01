@@ -6,6 +6,7 @@
 //
 
 import SwiftUI
+import HLModels
 import SwiftData
 import UniformTypeIdentifiers
 
@@ -13,15 +14,15 @@ struct AddOnlineModelView: View {
     @Binding var isPresented: Bool
     @Environment(\.modelContext) private var context
     
-    @Query(filter: #Predicate<APIKeys> {
-        $0.company != nil &&
-        $0.company != "LOCAL" &&
-        $0.company != "HANLIN" &&
-        $0.company != "HANLIN_OPEN" &&
-        $0.isHidden == false
-    })
-    var apiKeys: [APIKeys]
-    
+    @Query(filter: APIKeys.activeProviders) private var activeProviders: [APIKeys]
+
+    private var apiKeys: [APIKeys] {
+        activeProviders.filter { key in
+            guard let company = key.company else { return false }
+            return !key.isHidden && !["LOCAL", "HANLIN", "HANLIN_OPEN"].contains(company)
+        }
+    }
+
     @Query var allModels: [AllModels]
     
     @State private var name: String = ""
@@ -349,7 +350,7 @@ struct LocalModelDownloadView: View {
     @StateObject private var downloadManager = DownloadManager.shared
     @State private var selectedSource: DownloadSource = .modelscope
     
-    @Query var apiKeys: [APIKeys]
+    @Query(filter: APIKeys.activeProviders) var apiKeys: [APIKeys]
     
     @State private var availableModels: [LocalModelInfo] = [
         LocalModelInfo(
@@ -721,7 +722,7 @@ struct AddAgentView: View {
     })
     var baseModel: [AllModels]
     
-    @Query var apiKeys: [APIKeys]
+    @Query(filter: APIKeys.activeProviders) var apiKeys: [APIKeys]
     
     @Query var allModels: [AllModels]
     
@@ -1109,7 +1110,7 @@ struct EditModelSheetView: View {
     private var baseModels: [AllModels]
     @Query var allModels: [AllModels]
 
-    @Query private var apiKeys: [APIKeys]
+    @Query(filter: APIKeys.activeProviders) private var apiKeys: [APIKeys]
     @State private var selectedBaseModel: AllModels? = nil
     @State private var selectedCopyBaseModel: AllModels? = nil
 
@@ -1313,7 +1314,7 @@ struct EditModelSheetView: View {
             .onAppear {
                 // 延迟初始化 selectedBaseModel
                 if model.identity == "agent", selectedBaseModel == nil {
-                    let baseName = restoreBaseModelName(from: model.name ?? "")
+                    let baseName = ModelIdentifier.baseRecordName(model.name ?? "")
                     selectedBaseModel = baseModels.first(where: { $0.name == baseName })
                     selectedCopyBaseModel = baseModels.first(where: { $0.name == baseName })
                 }
