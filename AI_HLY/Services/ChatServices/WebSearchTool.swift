@@ -16,6 +16,7 @@ enum SearchEngine: String {
     case LANGSEARCH
     case BRAVE
     case PERPLEXITY
+    case AIMLAPI
 }
 
 /// 搜索结果解析结构体
@@ -45,6 +46,8 @@ func searchTool(query: String, engine: SearchEngine, apiKey: String?, requestURL
         return try await searchBrave(query: query, apiKey: apiKey, requestURL: requestURL, searchCount: searchCount)
     case .PERPLEXITY:
         return try await searchPerplexity(query: query, apiKey: apiKey, requestURL: requestURL, searchCount: searchCount)
+    case .AIMLAPI:
+        return try await searchAIMLAPI(query: query, apiKey: apiKey, requestURL: requestURL, searchCount: searchCount)
     }
 }
 
@@ -650,6 +653,30 @@ func searchBrave(query: String, apiKey: String?, requestURL: String, searchCount
 }
 
 
+// MARK: AI/ML API Toolbox 搜索实现
+func searchAIMLAPI(query: String, apiKey: String?, requestURL: String, searchCount: Int) async throws -> (ParsedSearchResult, String) {
+    guard let apiKey = apiKey, !apiKey.isEmpty else {
+        throw URLError(.badURL)
+    }
+
+    // 请求只发往 tools.aimlapi.com，跨主机重定向不会携带密钥
+    let items = try await AIMLAPIToolbox.search(query: query, apiKey: apiKey, requestURL: requestURL, searchCount: searchCount)
+
+    // 统一使用 AI/ML API 图标
+    let icons = Array(repeating: "https://aimlapi.com/favicon.ico", count: items.count)
+
+    return (
+        ParsedSearchResult(
+            titles: items.map { $0.title },
+            links: items.map { $0.url },
+            contents: items.map { $0.snippet },
+            icons: icons,
+            totalTokens: items.count
+        ),
+        "AIMLAPI"
+    )
+}
+
 // MARK: 测试API有效性
 func testSearchAPI(apiKey: String, requestURL: String, engine: SearchEngine) async -> Bool {
     // 1. 校验 API Key 和 URL 是否有效
@@ -691,6 +718,10 @@ func testSearchAPI(apiKey: String, requestURL: String, engine: SearchEngine) asy
             return true
         case .PERPLEXITY:
             let (_, engineName) = try await searchPerplexity(query: testQuery, apiKey: apiKey, requestURL: requestURL, searchCount: 5)
+            print("\(engineName) 搜索测试通过")
+            return true
+        case .AIMLAPI:
+            let (_, engineName) = try await searchAIMLAPI(query: testQuery, apiKey: apiKey, requestURL: requestURL, searchCount: 5)
             print("\(engineName) 搜索测试通过")
             return true
         }

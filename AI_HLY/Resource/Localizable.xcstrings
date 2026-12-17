@@ -424,6 +424,23 @@
         }
       }
     },
+    "company_AIMLAPI" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "AI/ML API"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "AI/ML API"
+          }
+        }
+      }
+    },
     "company_AMAP" : {
       "extractionState" : "manual",
       "localizations" : {

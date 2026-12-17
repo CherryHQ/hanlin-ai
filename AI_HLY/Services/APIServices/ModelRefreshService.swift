@@ -192,6 +192,12 @@ class ModelRefreshService {
 
         let decoder = JSONDecoder()
         let modelsResponse = try decoder.decode(OpenAIModelsResponse.self, from: data)
+
+        // AI/ML API 的 /v1/models 还包含图像、语音等模型，只保留对话模型并去重
+        if company == "AIMLAPI", let chatIDs = AIMLAPIToolbox.chatModelIDs(fromModelsResponse: data) {
+            var seen = Set<String>()
+            return modelsResponse.data.filter { chatIDs.contains($0.id) && seen.insert($0.id).inserted }
+        }
         return modelsResponse.data
     }
 
@@ -274,6 +280,8 @@ class ModelRefreshService {
             return "https://api.cherrystudio.ai"
         case "N1N":
             return "https://api.n1n.ai"
+        case "AIMLAPI":
+            return "https://api.aimlapi.com"
         case "QWEN":
             return "https://dashscope.aliyuncs.com"
         case "ZHIPUAI":
