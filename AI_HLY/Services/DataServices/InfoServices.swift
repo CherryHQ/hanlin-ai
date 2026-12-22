@@ -195,6 +195,12 @@ func getModelList() -> [AllModels] {
         // 0
         AllModels(name: "gemini-1.5-pro-latest_repeat_n1n", displayName: "Gemini1.5-Pro(n1n)", identity: "model", position: 106, company: "N1N", price: 3, isHidden: true, supportsSearch: true, supportsMultimodal: true, supportsReasoning: true, supportsToolUse: true),
         
+        // MARK: AIMLAPI
+        // 0
+        AllModels(name: "openai/gpt-4.1-mini_repeat_aimlapi", displayName: "GPT4.1-Mini(AIMLAPI)", identity: "model", position: 106, company: "AIMLAPI", price: 3, isHidden: true, supportsSearch: true, supportsMultimodal: true, supportsToolUse: true),
+        // 0
+        AllModels(name: "anthropic/claude-sonnet-4.6_repeat_aimlapi", displayName: "Claude4.6-Sonnet(AIMLAPI)", identity: "model", position: 106, company: "AIMLAPI", price: 3, isHidden: true, supportsSearch: true, supportsMultimodal: true, supportsToolUse: true),
+        
         // MARK: XIAOMI MIMO
         AllModels(name: "mimo-v2-flash", displayName: "MIMO-V2-Flash", identity: "model", position: 106, company: "MIMO", price: 1, isHidden: true, supportsSearch: true, supportsToolUse: true),
         
@@ -469,6 +475,14 @@ func getKeyList() -> [APIKeys] {
             from: .system
         ),
         APIKeys(
+            name: "AIMLAPI_API_KEY",
+            company: "AIMLAPI",
+            key: "",
+            requestURL: "https://api.aimlapi.com/v1/chat/completions",
+            help: "https://aimlapi.com/app/keys",
+            from: .system
+        ),
+        APIKeys(
             name: "LAN",
             company: "LAN",
             key: "",
@@ -550,6 +564,15 @@ func getSearchKeyList() -> [SearchKeys] {
             price: 0.005,
             isUsing: false,
             help: "https://www.perplexity.ai/account/api/keys"
+        ),
+        SearchKeys(
+            name: "AIMLAPI_SEARCH_KEY",
+            company: "AIMLAPI",
+            key: "",
+            requestURL: "https://tools.aimlapi.com/v1/tools/run",
+            price: 0.0655,
+            isUsing: false,
+            help: "https://aimlapi.com/app/keys"
         ),
     ]
     return keys
@@ -952,6 +975,8 @@ func getCompanyIcon(for companyName: String) -> String {
         return "iflow"
     case "N1N":
         return "n1n"
+    case "AIMLAPI":
+        return "aimlapi"
     default:
         return "defaultIcon" // 默认图标名称
     }
